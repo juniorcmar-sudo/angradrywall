@@ -12,7 +12,7 @@ export default function Page() {
 
   const stats = (b: Branch) => {
     const qs = quotes.filter((q) => q.branch === b);
-    const paid = qs.filter((q) => q.status === "PAID");
+    const paid = quotes.filter((q) => q.status === "PAID" && (q.saleBranch ?? q.branch) === b);
     return {
       revenue: paid.reduce((a, q) => a + q.total, 0),
       ticket: paid.length ? paid.reduce((a, q) => a + q.total, 0) / paid.length : 0,

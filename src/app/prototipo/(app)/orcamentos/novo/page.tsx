@@ -33,19 +33,20 @@ export default function Page() {
     [lines, origin, products]
   );
 
-  const priceBranch: Branch | null = result && (result.state === "ok" || result.state === "moved") ? result.branch : origin;
+  // O orçamento sempre sai na filial de partida, com os preços dela.
+  const priceBranch: Branch | null = origin;
   const unit = (productId: string) => {
     const p = products.find((x) => x.id === productId)!;
     return priceBranch ? p.price[priceBranch][customer.type === "COMMON" ? "common" : "drywall"] : 0;
   };
   const total = lines.reduce((a, l) => a + l.qty * unit(l.productId), 0);
   const nextSeq = (b: Branch) => Math.max(0, ...quotes.filter((q) => q.branch === b).map((q) => q.seq)) + 1;
-  const canCreate = result?.state === "ok" || result?.state === "moved";
+  const canCreate = !!origin && !!result && result.state !== "empty";
 
   function create() {
-    if (!result || !(result.state === "ok" || result.state === "moved")) return;
+    if (!origin || !canCreate) return;
     setCreated(addQuote({
-      branch: result.branch, customer: customer.name, type: customer.type,
+      branch: origin, customer: customer.name, type: customer.type,
       lines: lines.map((l) => ({ productId: l.productId, qty: l.qty, unitPrice: unit(l.productId) })),
     }));
   }
@@ -129,26 +130,26 @@ export default function Page() {
 
             {!origin && <p className="text-sm text-muted-foreground">Escolha a filial do orçamento para validar o estoque.</p>}
 
-            {result?.state === "ok" && (
+            {origin && result?.state === "ok" && (
               <p className="text-sm text-emerald-700 flex gap-2"><CheckCircle2 className="w-4 h-4 mt-0.5 flex-shrink-0" />
-                <span>Estoque ok em {BRANCH_LABEL[result.branch]}. Será o orçamento <b>{formatQuoteNumber(result.branch, nextSeq(result.branch))}</b>.</span></p>
+                <span>Estoque ok em {BRANCH_LABEL[origin]}. Será o orçamento <b>{formatQuoteNumber(origin, nextSeq(origin))}</b>.</span></p>
             )}
-            {result?.state === "moved" && (
+            {origin && result?.state === "moved" && (
               <div className="text-sm bg-amber-50 border border-amber-200 text-amber-900 rounded-md p-3 flex gap-2">
                 <ArrowRightLeft className="w-4 h-4 mt-0.5 flex-shrink-0" />
-                <span>Sem estoque em {BRANCH_LABEL[result.from]}, mas {BRANCH_LABEL[result.branch]} tem tudo.
-                  Este orçamento será registrado em <b>{BRANCH_LABEL[result.branch]}</b> como{" "}
-                  <b>{formatQuoteNumber(result.branch, nextSeq(result.branch))}</b>, com os preços de {BRANCH_LABEL[result.branch]}.</span>
+                <span>Sem estoque em {BRANCH_LABEL[origin]}, mas {BRANCH_LABEL[result.branch]} tem tudo.
+                  O orçamento sai normalmente como <b>{formatQuoteNumber(origin, nextSeq(origin))}</b> ({BRANCH_LABEL[origin]}, preços de {BRANCH_LABEL[origin]}).
+                  Ao confirmar o pagamento, a <b>venda será registrada em {BRANCH_LABEL[result.branch]}</b>.</span>
               </div>
             )}
-            {result?.state === "blocked" && (
+            {origin && result?.state === "blocked" && (
               <div className="text-sm bg-red-50 border border-red-200 text-red-800 rounded-md p-3 flex gap-2">
                 {result.reason === "NO_STOCK" ? <XCircle className="w-4 h-4 mt-0.5 flex-shrink-0" /> : <AlertTriangle className="w-4 h-4 mt-0.5 flex-shrink-0" />}
                 <span>
                   {result.reason === "NO_STOCK"
-                    ? <>Sem estoque suficiente em nenhuma filial: <b>{result.items.join(", ")}</b>. O orçamento não fecha.</>
-                    : <>Os itens estão divididos entre {BRANCH_LABEL.ANGRA} e {BRANCH_LABEL.PARATY}. Um orçamento só pode sair de uma filial e não fecha.
-                       Cancele e faça um orçamento para cada filial.</>}
+                    ? <>Sem estoque suficiente em nenhuma filial: <b>{result.items.join(", ")}</b>.</>
+                    : <>Os itens estão divididos entre {BRANCH_LABEL.ANGRA} e {BRANCH_LABEL.PARATY}.</>}
+                  {" "}Você pode gerar o orçamento, mas <b>a venda não fecha</b> enquanto nenhuma filial cobrir tudo (cancelar e refazer).
                 </span>
               </div>
             )}

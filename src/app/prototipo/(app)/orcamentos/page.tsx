@@ -9,7 +9,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { ProtoHeader } from "@/modules/prototipo/proto-shell";
 import { PageBody, BranchBadge } from "@/modules/prototipo/branch-ui";
 import { useProto } from "@/modules/prototipo/proto-context";
-import { STATUS_LABEL, brl, formatQuoteNumber } from "@/modules/prototipo/data";
+import { BRANCH_LABEL, STATUS_LABEL, brl, formatQuoteNumber } from "@/modules/prototipo/data";
 
 export default function Page() {
   const { view, quotes, confirmPayment } = useProto();
@@ -33,7 +33,12 @@ export default function Page() {
                   <td className="p-3 font-semibold">{formatQuoteNumber(q.branch, q.seq)}</td>
                   <td><BranchBadge branch={q.branch} /></td>
                   <td>{q.customer}</td>
-                  <td><Badge variant={STATUS_LABEL[q.status].variant}>{STATUS_LABEL[q.status].label}</Badge></td>
+                  <td>
+                    <Badge variant={STATUS_LABEL[q.status].variant}>{STATUS_LABEL[q.status].label}</Badge>
+                    {q.saleBranch && q.saleBranch !== q.branch && (
+                      <span className="block text-[11px] text-muted-foreground mt-0.5">venda registrada em {BRANCH_LABEL[q.saleBranch]}</span>
+                    )}
+                  </td>
                   <td>{brl(q.total)}</td>
                   <td>{q.date.split("-").reverse().join("/")}</td>
                   <td className="pr-3 text-right">
@@ -48,7 +53,7 @@ export default function Page() {
           </table>
         </CardContent></Card>
         <p className="text-xs text-muted-foreground">
-          Teste: crie um orçamento novo, volte aqui e clique em &quot;Confirmar pago&quot; — o estoque da filial do orçamento baixa na tela Estoque.
+          O orçamento sempre pode ser gerado. A trava é no &quot;Confirmar pago&quot;: a venda sai da filial que tem o estoque e, se nenhuma filial cobrir tudo, não fecha (cancelar e refazer).
         </p>
       </PageBody>
     </>

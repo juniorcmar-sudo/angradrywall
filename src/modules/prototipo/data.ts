@@ -44,6 +44,8 @@ export interface ProtoQuote {
   total: number;
   date: string;
   lines: QuoteLine[];
+  /** Filial onde a venda foi registrada (pode diferir da filial do orçamento). */
+  saleBranch?: Branch;
 }
 
 export type MovementType = "ENTRY" | "SALE" | "TRANSFER_OUT" | "TRANSFER_IN" | "LOSS";
@@ -128,11 +130,12 @@ export const STATUS_LABEL: Record<QuoteStatus, { label: string; variant: "gray" 
 export const brl = (n: number) =>
   n.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 
-// ── Regra de fechamento do orçamento ─────────────────────────────────────────
-// 1 orçamento = 1 filial. Quem define a filial é o estoque:
-//  • filial atual cobre tudo            → fica nela
-//  • só a outra filial cobre tudo       → registra na outra filial
-//  • nenhuma cobre tudo (falta ou misto) → NÃO fecha; cancelar e refazer
+// ── Regra de fechamento da VENDA (confirmar pagamento) ───────────────────────
+// O orçamento é sempre gerado. Na hora de confirmar o pagamento, o estoque
+// define onde a venda é registrada (sem venda cruzada / sem carrinho misto):
+//  • filial do orçamento cobre tudo      → venda nela
+//  • só a outra filial cobre tudo        → venda registrada na outra filial
+//  • nenhuma cobre tudo (falta ou misto) → venda NÃO fecha; cancelar e refazer
 
 export type Evaluation =
   | { state: "empty" }

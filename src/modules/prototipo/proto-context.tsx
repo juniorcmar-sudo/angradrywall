@@ -3,7 +3,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, ReactNode } from "react";
 import {
   Branch, View, ProtoProduct, ProtoQuote, ProtoMovement, QuoteLine, CustomerType,
-  PRODUCTS, QUOTES, MOVEMENTS, otherBranch,
+  PRODUCTS, QUOTES, MOVEMENTS, otherBranch, evaluateCart,
 } from "./data";
 
 interface State {
@@ -89,22 +89,28 @@ export function ProtoProvider({ children }: { children: ReactNode }) {
   const confirmPayment = useCallback((quoteId: string) => {
     const quote = state.quotes.find((x) => x.id === quoteId);
     if (!quote) return "Orçamento não encontrado";
-    for (const l of quote.lines) {
-      const prod = state.products.find((x) => x.id === l.productId);
-      if (!prod || prod.stock[quote.branch] < l.qty)
-        return `Sem estoque suficiente em ${quote.branch === "ANGRA" ? "Angra" : "Paraty"} — o orçamento não fecha. Cancele e refaça.`;
+    const res = evaluateCart(
+      quote.lines.map((l) => ({ product: state.products.find((x) => x.id === l.productId)!, qty: l.qty })),
+      quote.branch
+    );
+    if (res.state === "blocked") {
+      return res.reason === "NO_STOCK"
+        ? `A venda não fecha: sem estoque suficiente em nenhuma filial (${res.items.join(", ")}). Cancele o orçamento e refaça.`
+        : "A venda não fecha: os itens estão divididos entre Angra e Paraty. Cancele o orçamento e faça um para cada filial.";
     }
+    if (res.state === "empty") return "Orçamento sem itens";
+    const saleBranch = res.branch;
     setState((s) => ({
       ...s,
-      quotes: s.quotes.map((x) => (x.id === quoteId ? { ...x, status: "PAID" } : x)),
+      quotes: s.quotes.map((x) => (x.id === quoteId ? { ...x, status: "PAID", saleBranch } : x)),
       products: s.products.map((prod) => {
         const l = quote.lines.find((y) => y.productId === prod.id);
-        return l ? { ...prod, stock: { ...prod.stock, [quote.branch]: prod.stock[quote.branch] - l.qty } } : prod;
+        return l ? { ...prod, stock: { ...prod.stock, [saleBranch]: prod.stock[saleBranch] - l.qty } } : prod;
       }),
       movements: [
         ...quote.lines.map((l, i) => ({
           id: `m${Date.now()}s${i}`, date: today(), productId: l.productId, type: "SALE" as const,
-          branch: quote.branch, qty: l.qty, note: `Orçamento #${quote.branch === "PARATY" ? "P" : ""}${quote.seq}`,
+          branch: saleBranch, qty: l.qty, note: `Orçamento #${quote.branch === "PARATY" ? "P" : ""}${quote.seq}`,
         })),
         ...s.movements,
       ],
