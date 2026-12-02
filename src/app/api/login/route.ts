@@ -2,19 +2,51 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import bcrypt from "bcryptjs";
 import crypto from "node:crypto";
+import {
+  checkRateLimit,
+  getClientIp,
+  recordFailure,
+  resetRateLimit,
+} from "@/lib/rate-limit";
 
 const COOKIE = "erp_session";
 const ADMIN_EMAIL = "admin@angradrywall.com";
 
+const WINDOW_MS = 15 * 60 * 1000;
+const MAX_FAILS_PER_IP = 5;
+const MAX_FAILS_GLOBAL = 30; // proteção contra ataque distribuído
+const GLOBAL_KEY = "login:global";
+
+function tooMany(retryAfter: number) {
+  return NextResponse.json(
+    { error: "Muitas tentativas. Tente novamente em alguns minutos.", retryAfter },
+    { status: 429, headers: { "Retry-After": String(retryAfter) } }
+  );
+}
+
 export async function POST(req: NextRequest) {
+  const ipKey = `login:ip:${getClientIp(req)}`;
+  const blocked =
+    checkRateLimit(ipKey, MAX_FAILS_PER_IP) ||
+    checkRateLimit(GLOBAL_KEY, MAX_FAILS_GLOBAL);
+  if (blocked) return tooMany(blocked);
+
   try {
     const { password } = await req.json();
+    if (typeof password !== "string" || !password || password.length > 200) {
+      recordFailure(ipKey, WINDOW_MS);
+      return NextResponse.json({ error: "Senha incorreta" }, { status: 401 });
+    }
 
     const user = await prisma.user.findUnique({ where: { email: ADMIN_EMAIL } });
-    if (!user) return NextResponse.json({ error: "Inválido" }, { status: 401 });
+    const valid = user ? await bcrypt.compare(password, user.password) : false;
+    if (!user || !valid) {
+      recordFailure(ipKey, WINDOW_MS);
+      recordFailure(GLOBAL_KEY, WINDOW_MS);
+      return NextResponse.json({ error: "Senha incorreta" }, { status: 401 });
+    }
 
-    const valid = await bcrypt.compare(password, user.password);
-    if (!valid) return NextResponse.json({ error: "Senha incorreta" }, { status: 401 });
+    resetRateLimit(ipKey);
 
     const token = crypto.randomBytes(32).toString("hex");
     const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
