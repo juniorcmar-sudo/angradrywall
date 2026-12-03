@@ -1,5 +1,6 @@
 "use client";
 
+import { quoteNumber } from "@/utils/quote-number";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -148,7 +149,7 @@ export function CustomerDetail({ customer }: { customer: CustomerWithDetails }) 
                         className="flex items-center justify-between py-3 border-b border-border last:border-0 hover:opacity-80 transition-opacity"
                       >
                         <div>
-                          <p className="text-sm font-medium">Orçamento #{quote.number}</p>
+                          <p className="text-sm font-medium">Orçamento {quoteNumber(quote)}</p>
                           <p className="text-xs text-muted-foreground">
                             {format(new Date(quote.createdAt), "dd/MM/yyyy", {
                               locale: ptBR,

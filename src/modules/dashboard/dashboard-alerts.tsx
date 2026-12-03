@@ -1,5 +1,6 @@
 "use client";
 
+import { quoteNumber } from "@/utils/quote-number";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { AlertTriangle, FileText, ArrowRight, Clock } from "lucide-react";
@@ -13,6 +14,8 @@ interface DashboardAlertsProps {
   recentQuotes: {
     id: string;
     number: number;
+    branchId: string;
+    branchSeq: number;
     status: string;
     finalTotal: { toString(): string };
     createdAt: Date;
@@ -21,6 +24,8 @@ interface DashboardAlertsProps {
   expiredQuotes?: {
     id: string;
     number: number;
+    branchId: string;
+    branchSeq: number;
     validUntil: Date;
     customer: { name: string };
   }[];
@@ -55,7 +60,7 @@ export function DashboardAlerts({ lowStockProducts, recentQuotes, expiredQuotes 
                     href={`/orcamentos/${quote.id}`}
                     className="text-xs px-3 py-1.5 rounded-full bg-red-100 text-red-700 hover:bg-red-200 transition-colors"
                   >
-                    #{quote.number} — {quote.customer.name} · vencido há {days} dia{days !== 1 ? "s" : ""}
+                    {quoteNumber(quote)} — {quote.customer.name} · vencido há {days} dia{days !== 1 ? "s" : ""}
                   </Link>
                 );
               })}
@@ -135,7 +140,7 @@ export function DashboardAlerts({ lowStockProducts, recentQuotes, expiredQuotes 
                   >
                     <div>
                       <p className="text-sm font-medium">
-                        #{quote.number} — {quote.customer.name}
+                        {quoteNumber(quote)} — {quote.customer.name}
                       </p>
                       <p className="text-xs text-muted-foreground">
                         {format(new Date(quote.createdAt), "dd/MM/yyyy", { locale: ptBR })}

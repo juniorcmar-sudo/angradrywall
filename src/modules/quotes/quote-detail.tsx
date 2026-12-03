@@ -1,5 +1,7 @@
 "use client";
 
+import { BranchIdBadge } from "@/components/layout/branch-badge";
+import { quoteNumber } from "@/utils/quote-number";
 import { useState } from "react";
 import Link from "next/link";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -121,6 +123,9 @@ export function QuoteDetail({ quote, companyName, companyPhone, companyAddress, 
   const [changeMethod, setChangeMethod] = useState<string>(quote.paymentMethod ?? "");
   const [changeInstallments, setChangeInstallments] = useState<number>(quote.installments ?? 1);
 
+  // Sem estoque na filial do orçamento, mas a outra filial cobre tudo: pergunta antes de mover a venda.
+  const [moveOffer, setMoveOffer] = useState<{ branchCode: string; branchName: string; message: string } | null>(null);
+
   const status = getQuoteStatus(quote.status);
   const isPaid = quote.status === "PAID";
   const isCancelled = quote.status === "CANCELLED";
@@ -140,7 +145,11 @@ export function QuoteDetail({ quote, companyName, companyPhone, companyAddress, 
     );
     setLoading(false);
     if (!result.success) {
-      toast.error(result.error);
+      if ("moveOffer" in result) {
+        setMoveOffer({ ...result.moveOffer, message: result.error });
+      } else {
+        toast.error(result.error);
+      }
     } else {
       toast.success("Status atualizado!");
       router.refresh();
@@ -171,9 +180,27 @@ export function QuoteDetail({ quote, companyName, companyPhone, companyAddress, 
     const result = await updateQuoteStatus(quote.id, "PAID");
     setLoading(false);
     if (!result.success) {
-      toast.error(result.error);
+      if ("moveOffer" in result) {
+        setMoveOffer({ ...result.moveOffer, message: result.error });
+      } else {
+        toast.error(result.error);
+      }
     } else {
       toast.success("Pagamento confirmado!");
+      router.refresh();
+    }
+  }
+
+  /** O usuário confirmou vender pelo estoque da outra filial. Nada foi alterado antes deste clique. */
+  async function confirmMoveSale() {
+    setLoading(true);
+    const result = await updateQuoteStatus(quote.id, "PAID", { moveSaleToOtherBranch: true });
+    setLoading(false);
+    setMoveOffer(null);
+    if (!result.success) {
+      toast.error(result.error);
+    } else {
+      toast.success(`Pagamento confirmado — venda registrada em ${moveOffer?.branchName}`);
       router.refresh();
     }
   }
@@ -234,13 +261,13 @@ export function QuoteDetail({ quote, companyName, companyPhone, companyAddress, 
   }
 
   function copyWhatsAppMessage() {
-    const msg = `Olá, ${quote.customer.name}!\n\nSeu orçamento #${quote.number} foi gerado.\n\nTotal: ${formatCurrency(Number(quote.finalTotal.toString()))}\nValidade: ${quote.validUntil ? format(new Date(quote.validUntil), "dd/MM/yyyy") : "3 dias"}\n\nSegue PDF em anexo.`;
+    const msg = `Olá, ${quote.customer.name}!\n\nSeu orçamento ${quoteNumber(quote)} foi gerado.\n\nTotal: ${formatCurrency(Number(quote.finalTotal.toString()))}\nValidade: ${quote.validUntil ? format(new Date(quote.validUntil), "dd/MM/yyyy") : "3 dias"}\n\nSegue PDF em anexo.`;
     navigator.clipboard.writeText(msg);
     toast.success("Mensagem copiada!");
   }
 
   function copyPaymentMessage() {
-    const msg = `Olá, ${quote.customer.name}!\n\nSeu orçamento #${quote.number} está aguardando pagamento.\nTotal: ${formatCurrency(Number(quote.finalTotal.toString()))}${quote.paymentMethod ? `\n\nForma de pagamento: ${PAYMENT_METHOD_LABELS[quote.paymentMethod]}` : ""}`;
+    const msg = `Olá, ${quote.customer.name}!\n\nSeu orçamento ${quoteNumber(quote)} está aguardando pagamento.\nTotal: ${formatCurrency(Number(quote.finalTotal.toString()))}${quote.paymentMethod ? `\n\nForma de pagamento: ${PAYMENT_METHOD_LABELS[quote.paymentMethod]}` : ""}`;
     navigator.clipboard.writeText(msg);
     toast.success("Mensagem copiada!");
   }
@@ -302,7 +329,8 @@ export function QuoteDetail({ quote, companyName, companyPhone, companyAddress, 
           Orçamentos
         </Link>
         <div className="flex flex-wrap items-center gap-3">
-          <h1 className="text-xl font-semibold">Orçamento #{quote.number}</h1>
+          <h1 className="text-xl font-semibold">Orçamento {quoteNumber(quote)}</h1>
+          <BranchIdBadge branchId={quote.branchId} />
           <Badge variant={status.variant} className="text-sm px-3 py-1">
             {status.label}
           </Badge>
@@ -694,7 +722,7 @@ export function QuoteDetail({ quote, companyName, companyPhone, companyAddress, 
             <DialogTitle>Excluir orçamento?</DialogTitle>
           </DialogHeader>
           <p className="text-sm text-muted-foreground">
-            Esta ação é permanente e não pode ser desfeita. O orçamento #{quote.number} será removido do sistema.
+            Esta ação é permanente e não pode ser desfeita. O orçamento {quoteNumber(quote)} será removido do sistema.
           </p>
           <div className="flex justify-end gap-2 mt-4">
             <Button variant="outline" onClick={() => setDeleteOpen(false)}>
@@ -702,6 +730,37 @@ export function QuoteDetail({ quote, companyName, companyPhone, companyAddress, 
             </Button>
             <Button variant="destructive" onClick={handleDelete} disabled={loading}>
               Excluir
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      {/* Mover a venda para a outra filial (confirmação antes de qualquer alteração) */}
+      <Dialog open={!!moveOffer} onOpenChange={(o) => !o && setMoveOffer(null)}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>Vender pelo estoque de {moveOffer?.branchName}?</DialogTitle>
+          </DialogHeader>
+          <div className="space-y-3 text-sm">
+            <p className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-amber-900">
+              {moveOffer?.message}
+            </p>
+            <ul className="list-disc pl-5 space-y-1 text-muted-foreground">
+              <li>
+                A <b>venda</b> e a <b>baixa de estoque</b> ficam em <b>{moveOffer?.branchName}</b>.
+              </li>
+              <li>
+                O orçamento continua <b>{quoteNumber(quote)}</b>, com os mesmos preços e na mesma filial.
+              </li>
+              <li>Nada foi alterado até você confirmar.</li>
+            </ul>
+          </div>
+          <div className="flex justify-end gap-2 mt-4">
+            <Button variant="outline" onClick={() => setMoveOffer(null)}>
+              Cancelar
+            </Button>
+            <Button onClick={confirmMoveSale} disabled={loading}>
+              Registrar venda em {moveOffer?.branchName}
             </Button>
           </div>
         </DialogContent>
@@ -719,7 +778,7 @@ export function QuoteDetail({ quote, companyName, companyPhone, companyAddress, 
                 Isto NÃO registra pagamento.
               </p>
               <p className="text-xs text-orange-700 mt-1">
-                Os produtos saem do estoque agora e o orçamento #{quote.number} vai para a
+                Os produtos saem do estoque agora e o orçamento {quoteNumber(quote)} vai para a
                 lista de <strong>Contas a Receber</strong>. Quando o cliente pagar, é só
                 confirmar o pagamento normalmente — o estoque não será baixado de novo.
               </p>

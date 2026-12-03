@@ -19,6 +19,17 @@ import { toast } from "sonner";
 import { useRouter } from "next/navigation";
 import { Loader2 } from "lucide-react";
 import type { Product, Category, Tag } from "@/types";
+import { useBranch } from "@/components/layout/branch-context";
+import { BranchBadge } from "@/components/layout/branch-badge";
+import { BRANCH_CODES, BRANCH_ID, type BranchCode } from "@/lib/branches";
+
+const priceOf = (p: ProductWithTags | undefined, code: BranchCode, field: "priceCommon" | "priceDrywall") => {
+  const row = p?.productPrices?.find((x) => x.branchId === BRANCH_ID[code]);
+  if (row) return Number(String(row[field]));
+  if (!p) return 0;
+  // Sem linha de preço (produto antigo): cai no preço base legado.
+  return Number(String(field === "priceCommon" ? p.basePriceCommon : p.basePriceDrywall));
+};
 
 const schema = z.object({
   internalCode: z.string().optional(),
@@ -27,8 +38,10 @@ const schema = z.object({
   description: z.string().optional(),
   categoryId: z.string().optional(),
   minimumStock: z.number().min(0),
-  basePriceCommon: z.number().min(0, "Preço inválido"),
-  basePriceDrywall: z.number().min(0, "Preço inválido"),
+  priceCommonANGRA: z.number().min(0, "Preço inválido").optional(),
+  priceDrywallANGRA: z.number().min(0, "Preço inválido").optional(),
+  priceCommonPARATY: z.number().min(0, "Preço inválido").optional(),
+  priceDrywallPARATY: z.number().min(0, "Preço inválido").optional(),
   tagIds: z.array(z.string()).optional(),
 });
 
@@ -36,6 +49,7 @@ type FormData = z.infer<typeof schema>;
 
 interface ProductWithTags extends Product {
   productTags: { tag: Tag }[];
+  productPrices?: { branchId: string; priceCommon: unknown; priceDrywall: unknown }[];
 }
 
 interface ProductFormProps {
@@ -47,6 +61,9 @@ interface ProductFormProps {
 
 export function ProductForm({ product, categories, tags, onSuccess }: ProductFormProps) {
   const router = useRouter();
+  const { branchCode, canSwitch } = useBranch();
+  // Quem entrou em Angra edita os preços das duas filiais; quem entrou em Paraty, só os de Paraty.
+  const priceBranches: BranchCode[] = canSwitch ? BRANCH_CODES : [branchCode];
   const {
     register,
     handleSubmit,
@@ -62,8 +79,10 @@ export function ProductForm({ product, categories, tags, onSuccess }: ProductFor
       description: product?.description ?? "",
       categoryId: product?.categoryId ?? "",
       minimumStock: product?.minimumStock ?? 0,
-      basePriceCommon: product ? Number(product.basePriceCommon.toString()) : 0,
-      basePriceDrywall: product ? Number(product.basePriceDrywall.toString()) : 0,
+      priceCommonANGRA: priceOf(product, "ANGRA", "priceCommon"),
+      priceDrywallANGRA: priceOf(product, "ANGRA", "priceDrywall"),
+      priceCommonPARATY: priceOf(product, "PARATY", "priceCommon"),
+      priceDrywallPARATY: priceOf(product, "PARATY", "priceDrywall"),
       tagIds: product?.productTags.map((pt) => pt.tag.id) ?? [],
     },
   });
@@ -81,9 +100,21 @@ export function ProductForm({ product, categories, tags, onSuccess }: ProductFor
   }
 
   async function onSubmit(data: FormData) {
+    const prices: Partial<Record<BranchCode, { common: number; drywall: number }>> = {};
+    for (const c of priceBranches) {
+      const common = c === "ANGRA" ? data.priceCommonANGRA : data.priceCommonPARATY;
+      const drywall = c === "ANGRA" ? data.priceDrywallANGRA : data.priceDrywallPARATY;
+      prices[c] = { common: Number.isFinite(common) ? common! : 0, drywall: Number.isFinite(drywall) ? drywall! : 0 };
+    }
+    const {
+      priceCommonANGRA: _a, priceDrywallANGRA: _b, priceCommonPARATY: _c, priceDrywallPARATY: _d,
+      ...base
+    } = data;
+    void [_a, _b, _c, _d];
+    const payload = { ...base, prices };
     const result = product
-      ? await updateProduct(product.id, data)
-      : await createProduct(data);
+      ? await updateProduct(product.id, payload)
+      : await createProduct(payload);
 
     if (!result.success) {
       toast.error(result.error);
@@ -150,35 +181,37 @@ export function ProductForm({ product, categories, tags, onSuccess }: ProductFor
           </Select>
         </div>
 
-        <div className="space-y-2">
-          <Label htmlFor="basePriceCommon">Preço Cliente Comum (R$) *</Label>
-          <Input
-            id="basePriceCommon"
-            type="number" onFocus={(e) => e.target.select()}
-            step="0.01"
-            min="0"
-            placeholder="0.00"
-            {...register("basePriceCommon", { valueAsNumber: true })}
-          />
-          {errors.basePriceCommon && (
-            <p className="text-xs text-destructive">{errors.basePriceCommon.message}</p>
-          )}
-        </div>
-
-        <div className="space-y-2">
-          <Label htmlFor="basePriceDrywall">Preço Gesseiro (R$) *</Label>
-          <Input
-            id="basePriceDrywall"
-            type="number" onFocus={(e) => e.target.select()}
-            step="0.01"
-            min="0"
-            placeholder="0.00"
-            {...register("basePriceDrywall", { valueAsNumber: true })}
-          />
-          {errors.basePriceDrywall && (
-            <p className="text-xs text-destructive">{errors.basePriceDrywall.message}</p>
-          )}
-        </div>
+        {priceBranches.map((c) => (
+          <div key={c} className="sm:col-span-2 rounded-lg border p-3 space-y-3">
+            <div className="flex items-center gap-2 text-sm font-medium">
+              Preços <BranchBadge branch={c} />
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="space-y-2">
+                <Label htmlFor={`priceCommon${c}`}>Cliente Comum (R$) *</Label>
+                <Input
+                  id={`priceCommon${c}`}
+                  type="number" onFocus={(e) => e.target.select()}
+                  step="0.01"
+                  min="0"
+                  placeholder="0.00"
+                  {...register(c === "ANGRA" ? "priceCommonANGRA" : "priceCommonPARATY", { valueAsNumber: true })}
+                />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor={`priceDrywall${c}`}>Gesseiro (R$) *</Label>
+                <Input
+                  id={`priceDrywall${c}`}
+                  type="number" onFocus={(e) => e.target.select()}
+                  step="0.01"
+                  min="0"
+                  placeholder="0.00"
+                  {...register(c === "ANGRA" ? "priceDrywallANGRA" : "priceDrywallPARATY", { valueAsNumber: true })}
+                />
+              </div>
+            </div>
+          </div>
+        ))}
 
         <div className="space-y-2">
           <Label htmlFor="minimumStock">Estoque Mínimo</Label>

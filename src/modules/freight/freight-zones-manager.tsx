@@ -19,6 +19,10 @@ import { Plus, Pencil, Loader2, Truck, Trash2 } from "lucide-react";
 import { createFreightZone, updateFreightZone, toggleFreightZone, deleteFreightZone } from "./actions";
 import { toast } from "sonner";
 import { formatCurrency } from "@/utils/currency";
+import { BranchIdBadge } from "@/components/layout/branch-badge";
+import { BranchPicker } from "@/components/layout/branch-picker";
+import { useBranch } from "@/components/layout/branch-context";
+import { BRANCH_CODES, type BranchCode } from "@/lib/branches";
 import type { FreightZone } from "@/types";
 
 const schema = z.object({
@@ -33,6 +37,10 @@ interface FreightZonesManagerProps {
 }
 
 export function FreightZonesManager({ zones: initialZones }: FreightZonesManagerProps) {
+  const { view } = useBranch();
+  const showBranch = view === "ALL";
+  // Visão de uma filial: cria nela. Visão "Ambas": o usuário escolhe.
+  const [pickedBranch, setPickedBranch] = useState<BranchCode | undefined>(undefined);
   const [editingZone, setEditingZone] = useState<FreightZone | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<FreightZone | null>(null);
@@ -56,7 +64,12 @@ export function FreightZonesManager({ zones: initialZones }: FreightZonesManager
   });
 
   async function onCreate(data: FormData) {
-    const result = await createFreightZone(data);
+    const branchCode = view === "ALL" ? pickedBranch : view;
+    if (!branchCode) {
+      toast.error("Escolha a filial da zona");
+      return;
+    }
+    const result = await createFreightZone({ ...data, branchCode });
     if (!result.success) {
       toast.error(result.error);
       return;
@@ -122,6 +135,7 @@ export function FreightZonesManager({ zones: initialZones }: FreightZonesManager
                       {formatCurrency(Number(zone.price.toString()))}
                     </p>
                   </div>
+                  {showBranch && <BranchIdBadge branchId={zone.branchId} />}
                   {!zone.active && (
                     <Badge variant="secondary">Inativa</Badge>
                   )}
@@ -166,6 +180,12 @@ export function FreightZonesManager({ zones: initialZones }: FreightZonesManager
             <DialogTitle>Nova Zona de Frete</DialogTitle>
           </DialogHeader>
           <form onSubmit={handleSubmit(onCreate)} className="space-y-4">
+            {view === "ALL" && (
+              <div className="space-y-2">
+                <Label>Filial</Label>
+                <BranchPicker branches={BRANCH_CODES} value={pickedBranch} onChange={setPickedBranch} />
+              </div>
+            )}
             <div className="space-y-2">
               <Label>Bairro / Zona</Label>
               <Input placeholder="Ex: Japuíba" {...register("name")} />

@@ -38,3 +38,12 @@ export function scopeFor(view: View): { view: View; branchIds: string[] } {
     branchIds: view === "ALL" ? BRANCH_CODES.map((c) => BRANCH_ID[c]) : [BRANCH_ID[view]],
   };
 }
+
+/** Prefixo do número do orçamento por filial (espelha `branches.quote_prefix`). */
+export const BRANCH_QUOTE_PREFIX: Record<BranchCode, string> = { ANGRA: "", PARATY: "P" };
+
+/** A sessão pode ver/alterar dados desta filial? (Paraty só enxerga Paraty.) */
+export function canAccessBranchId(session: { branchCode: BranchCode }, branchId: string): boolean {
+  const code = codeFromBranchId(branchId);
+  return code !== null && allowedBranches(session).includes(code);
+}

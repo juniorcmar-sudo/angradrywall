@@ -17,14 +17,11 @@ const schema = z.object({
   companyName: z.string().min(2),
   companyCnpj: z.string().optional(),
   companyEmail: z.string().optional(),
-  companyPhone: z.string().optional(),
-  companyAddress: z.string().optional(),
   companyLogo: z.string().optional(),
   signatureText: z.string().optional(),
   quoteExpirationDays: z.number().int().min(1).max(30),
   debitFeePercent: z.number().min(0),
   installmentFeePercent: z.number().min(0),
-  monthlyGoal: z.number().min(0).nullable(),
 });
 
 type FormData = z.infer<typeof schema>;
@@ -50,14 +47,11 @@ export function SettingsForm({ settings }: SettingsFormProps) {
       companyName: settings?.companyName ?? "Angra Drywall",
       companyCnpj: settings?.companyCnpj ?? "",
       companyEmail: settings?.companyEmail ?? "",
-      companyPhone: settings?.companyPhone ?? "",
-      companyAddress: settings?.companyAddress ?? "",
       companyLogo: (settings as Settings & { companyLogo?: string | null })?.companyLogo ?? "",
       signatureText: settings?.signatureText ?? "",
       quoteExpirationDays: settings?.quoteExpirationDays ?? 3,
       debitFeePercent: settings ? Number(settings.debitFeePercent.toString()) : 1.99,
       installmentFeePercent: settings ? Number(settings.installmentFeePercent.toString()) : 12.71,
-      monthlyGoal: settings?.monthlyGoal ? Number(settings.monthlyGoal.toString()) : null,
     },
   });
 
@@ -92,7 +86,7 @@ export function SettingsForm({ settings }: SettingsFormProps) {
     <form onSubmit={handleSubmit(onSubmit)} className="space-y-6">
       <Card>
         <CardHeader>
-          <CardTitle className="text-base">Empresa</CardTitle>
+          <CardTitle className="text-base">Empresa (vale para as duas filiais)</CardTitle>
         </CardHeader>
         <CardContent className="space-y-4">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -108,17 +102,9 @@ export function SettingsForm({ settings }: SettingsFormProps) {
               <Input placeholder="XX.XXX.XXX/XXXX-XX" {...register("companyCnpj")} />
             </div>
             <div className="space-y-2">
-              <Label>Telefone</Label>
-              <Input placeholder="(22) 99999-9999" {...register("companyPhone")} />
-            </div>
-            <div className="space-y-2">
               <Label>E-mail</Label>
               <Input type="email" placeholder="contato@empresa.com.br" {...register("companyEmail")} />
             </div>
-          </div>
-          <div className="space-y-2">
-            <Label>Endereço</Label>
-            <Input placeholder="Rua, número, bairro, cidade" {...register("companyAddress")} />
           </div>
           <div className="space-y-2">
             <Label>Logo da Empresa</Label>
@@ -179,28 +165,7 @@ export function SettingsForm({ settings }: SettingsFormProps) {
 
       <Card>
         <CardHeader>
-          <CardTitle className="text-base">Meta Mensal</CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-2">
-          <Label>Meta de faturamento do mês (R$)</Label>
-          <Input
-            type="number" onFocus={(e) => e.target.select()}
-            step="0.01"
-            min="0"
-            placeholder="Ex: 50000"
-            {...register("monthlyGoal", {
-              setValueAs: (v) => (v === "" || v === null ? null : Number(v)),
-            })}
-          />
-          <p className="text-xs text-muted-foreground">
-            Usada para mostrar o progresso do mês no Dashboard. Deixe em branco para ocultar.
-          </p>
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-base">Taxas de Pagamento</CardTitle>
+          <CardTitle className="text-base">Taxas de Pagamento (iguais nas duas filiais)</CardTitle>
         </CardHeader>
         <CardContent className="space-y-4">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">

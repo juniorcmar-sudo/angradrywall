@@ -31,6 +31,7 @@ import { toast } from "sonner";
 import { ProductForm } from "./product-form";
 import { formatCurrency } from "@/utils/currency";
 import type { Product, Category, Tag } from "@/types";
+import { useBranch } from "@/components/layout/branch-context";
 
 type ProductWithDetails = Product & {
   category: Category | null;
@@ -43,7 +44,21 @@ interface ProductsTableProps {
   tags: Tag[];
 }
 
+type WithBranchPrices = { branchPrices?: { branchId: string; priceCommon: unknown; priceDrywall: unknown }[] };
+
+/** Na visão "Ambas" a coluna mostra o preço de Angra; esta linha acrescenta o de Paraty. */
+function ParatyPrice({ product, field }: { product: object; field: "priceCommon" | "priceDrywall" }) {
+  const row = (product as WithBranchPrices).branchPrices?.find((p) => p.branchId === "branch-paraty");
+  if (!row) return null;
+  return (
+    <div className="text-xs text-amber-700">
+      Paraty: {formatCurrency(Number(String(row[field])))}
+    </div>
+  );
+}
+
 export function ProductsTable({ products, categories, tags }: ProductsTableProps) {
+  const allView = useBranch().view === "ALL";
   const [search, setSearch] = useState("");
   const [editingProduct, setEditingProduct] = useState<ProductWithDetails | null>(null);
   const [newProductOpen, setNewProductOpen] = useState(false);
@@ -211,9 +226,11 @@ export function ProductsTable({ products, categories, tags }: ProductsTableProps
                     </TableCell>
                     <TableCell className="text-right">
                       {formatCurrency(Number(product.basePriceCommon.toString()))}
+                      {allView && <ParatyPrice product={product} field="priceCommon" />}
                     </TableCell>
                     <TableCell className="text-right hidden md:table-cell">
                       {formatCurrency(Number(product.basePriceDrywall.toString()))}
+                      {allView && <ParatyPrice product={product} field="priceDrywall" />}
                     </TableCell>
                     <TableCell>
                       <DropdownMenu>

@@ -1,5 +1,7 @@
 "use client";
 
+import { ScopedBranchBadge } from "@/components/layout/scoped-branch-badge";
+import { quoteNumber, matchesQuoteNumber } from "@/utils/quote-number";
 import { useState } from "react";
 import {
   Table,
@@ -55,7 +57,7 @@ export function QuotesTable({ quotes }: QuotesTableProps) {
   const filtered = quotes.filter(
     (q) =>
       q.customer.name.toLowerCase().includes(search.toLowerCase()) ||
-      String(q.number).includes(search)
+      matchesQuoteNumber(q, search)
   );
 
   async function handleStatusChange(id: string, status: string) {
@@ -113,8 +115,9 @@ export function QuotesTable({ quotes }: QuotesTableProps) {
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center gap-2 mb-1">
                     <span className="font-mono text-xs font-semibold text-muted-foreground">
-                      #{quote.number}
+                      {quoteNumber(quote)}
                     </span>
+                    <ScopedBranchBadge branchId={quote.branchId} className="text-[10px] py-0 px-1.5" />
                     <Badge variant={status.variant} className="text-[10px] py-0 px-1.5">
                       {status.label}
                     </Badge>
@@ -172,7 +175,10 @@ export function QuotesTable({ quotes }: QuotesTableProps) {
                     onClick={() => router.push(`/orcamentos/${quote.id}`)}
                   >
                     <TableCell className="font-mono text-sm font-semibold">
-                      #{quote.number}
+                      <div className="flex flex-col items-start gap-1">
+                        {quoteNumber(quote)}
+                        <ScopedBranchBadge branchId={quote.branchId} />
+                      </div>
                     </TableCell>
                     <TableCell className="font-medium">{quote.customer.name}</TableCell>
                     <TableCell onClick={(e) => e.stopPropagation()}>

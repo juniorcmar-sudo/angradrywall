@@ -1,5 +1,7 @@
 "use client";
 
+import { ScopedBranchBadge } from "@/components/layout/scoped-branch-badge";
+import { quoteNumber, matchesQuoteNumber } from "@/utils/quote-number";
 import { useState } from "react";
 import Link from "next/link";
 import { Card, CardContent } from "@/components/ui/card";
@@ -45,7 +47,7 @@ export function ReceivablesTable({ quotes }: ReceivablesTableProps) {
     if (!term) return true;
     return (
       q.customer.name.toLowerCase().includes(term) ||
-      String(q.number).includes(term) ||
+      matchesQuoteNumber(q, term) ||
       (q.customer.phone1 ?? "").includes(term)
     );
   });
@@ -57,7 +59,7 @@ export function ReceivablesTable({ quotes }: ReceivablesTableProps) {
 
   function copyChargeMessage(quote: ReceivableQuote) {
     const total = formatCurrency(Number(quote.finalTotal.toString()));
-    const msg = `Olá, ${quote.customer.name}!\n\nPassando para lembrar do pagamento do pedido #${quote.number}, já entregue.\n\nValor: ${total}\n\nQualquer dúvida é só chamar!`;
+    const msg = `Olá, ${quote.customer.name}!\n\nPassando para lembrar do pagamento do pedido ${quoteNumber(quote)}, já entregue.\n\nValor: ${total}\n\nQualquer dúvida é só chamar!`;
     navigator.clipboard.writeText(msg);
     toast.success("Mensagem de cobrança copiada!");
   }
@@ -155,7 +157,10 @@ export function ReceivablesTable({ quotes }: ReceivablesTableProps) {
                 return (
                   <TableRow key={quote.id}>
                     <TableCell className="font-mono text-xs text-muted-foreground">
-                      #{quote.number}
+                      <div className="flex flex-col items-start gap-1">
+                        {quoteNumber(quote)}
+                        <ScopedBranchBadge branchId={quote.branchId} />
+                      </div>
                     </TableCell>
                     <TableCell>
                       <p className="font-medium text-sm">{quote.customer.name}</p>

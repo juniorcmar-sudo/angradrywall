@@ -5,6 +5,8 @@ import { format } from "date-fns";
 import { ptBR } from "date-fns/locale";
 import type { NextRequest } from "next/server";
 import { getSession } from "@/lib/session";
+import { getBranchSettings } from "@/lib/branch-data";
+import { quoteNumberPadded } from "@/utils/quote-number";
 
 const PAYMENT_LABEL: Record<string, string> = {
   PIX: "PIX",
@@ -72,8 +74,10 @@ export async function GET(
 
   // Quebra o nome da empresa no " - " para cada parte ficar na sua linha
   const companyName  = esc((settings?.companyName  ?? "ANGRA DRYWALL").toUpperCase()).replace(' - ', '<br>').replace(' – ', '<br>');
-  const companyPhone = settings?.companyPhone   ?? "";
-  const companyAddress = settings?.companyAddress ?? "";
+  // Telefone e endereço são da filial do orçamento.
+  const branchData = await getBranchSettings(quote.branchId);
+  const companyPhone = branchData.companyPhone ?? "";
+  const companyAddress = branchData.companyAddress ?? "";
 
   // Itens: nome + qtd numa linha, valor na linha seguinte
   const itemsHtml = quote.items.map((item) => {
@@ -115,7 +119,7 @@ export async function GET(
 <html lang="pt-BR">
 <head>
   <meta charset="utf-8">
-  <title>Cupom #${String(quote.number).padStart(4, "0")}</title>
+  <title>Cupom ${quoteNumberPadded(quote)}</title>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; overflow-wrap: break-word; word-break: break-word; font-weight: 900; }
     body {
@@ -182,7 +186,7 @@ export async function GET(
     <hr class="d">
 
     <div class="title">${isPaid ? "COMPROVANTE DE COMPRA" : "ORCAMENTO"}</div>
-    <div class="onum">ORCAMENTO ${String(quote.number).padStart(4, "0")}</div>
+    <div class="onum">ORCAMENTO ${quoteNumberPadded(quote)}</div>
     <p>Data: ${dateStr} &nbsp; Hora: ${timeStr}</p>
 
     <hr class="d">

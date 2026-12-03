@@ -1,5 +1,6 @@
 "use client";
 
+import { quoteNumberPadded } from "@/utils/quote-number";
 import dynamic from "next/dynamic";
 import { Button } from "@/components/ui/button";
 import { FileDown } from "lucide-react";
@@ -57,7 +58,7 @@ export function PDFDownloadButton({
       companyEmail={companyEmail}
       signatureText={signatureText}
       logoUrl={logoUrl}
-      fileName={`orcamento-${quote.number}.pdf`}
+      fileName={`orcamento-${quoteNumberPadded(quote).toLowerCase()}.pdf`}
       debitFeePercent={debitFeePercent}
       linkFeePercent={linkFeePercent}
       creditInstallments={creditInstallments}

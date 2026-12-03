@@ -2,7 +2,14 @@ import type { Prisma } from "@prisma/client";
 
 /** Falta de estoque ao fechar uma venda / dar baixa: nada é gravado quando isso é lançado. */
 export class InsufficientStockError extends Error {
-  constructor(public branchName: string, public items: string[], public otherBranchCovers?: string) {
+  constructor(
+    public branchName: string,
+    public items: string[],
+    /** Nome da outra filial, quando ela tem todos os itens. */
+    public otherBranchCovers?: string,
+    /** Código da outra filial, quando ela tem todos os itens. */
+    public otherBranchCode?: "ANGRA" | "PARATY"
+  ) {
     super(
       `A venda não fecha: sem estoque suficiente em ${branchName} (${items.join(", ")}).` +
         (otherBranchCovers

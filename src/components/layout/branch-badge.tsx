@@ -1,6 +1,6 @@
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/utils/cn";
-import { BRANCH_LABEL, type BranchCode } from "@/lib/branches";
+import { BRANCH_LABEL, codeFromBranchId, type BranchCode } from "@/lib/branches";
 
 const STYLE: Record<BranchCode, string> = {
   ANGRA: "border-transparent bg-blue-100 text-blue-800",
@@ -15,4 +15,10 @@ export function BranchBadge({ branch, className }: { branch: BranchCode; classNa
       {BRANCH_LABEL[branch]}
     </Badge>
   );
+}
+
+/** Mesma etiqueta, a partir do `branchId` gravado no banco. */
+export function BranchIdBadge({ branchId, className }: { branchId: string; className?: string }) {
+  const code = codeFromBranchId(branchId);
+  return code ? <BranchBadge branch={code} className={className} /> : null;
 }
