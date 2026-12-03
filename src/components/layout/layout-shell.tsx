@@ -3,6 +3,7 @@
 import { MobileNavProvider } from "./mobile-nav-context";
 import { Sidebar, type BranchInfo } from "./sidebar";
 import { BottomNav } from "./bottom-nav";
+import { BranchProvider, type BranchState } from "./branch-context";
 import { ReactNode } from "react";
 
 function ShellInner({ children, branch }: { children: ReactNode; branch?: BranchInfo }) {
@@ -27,10 +28,20 @@ function ShellInner({ children, branch }: { children: ReactNode; branch?: Branch
   );
 }
 
-export function LayoutShell({ children, branch }: { children: ReactNode; branch?: BranchInfo }) {
+export function LayoutShell({
+  children,
+  branch,
+  state,
+}: {
+  children: ReactNode;
+  branch?: BranchInfo;
+  state: BranchState;
+}) {
   return (
-    <MobileNavProvider>
-      <ShellInner branch={branch}>{children}</ShellInner>
-    </MobileNavProvider>
+    <BranchProvider value={state}>
+      <MobileNavProvider>
+        <ShellInner branch={branch}>{children}</ShellInner>
+      </MobileNavProvider>
+    </BranchProvider>
   );
 }

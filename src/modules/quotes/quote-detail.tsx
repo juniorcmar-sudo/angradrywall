@@ -745,8 +745,8 @@ export function QuoteDetail({ quote, companyName, companyPhone, companyAddress, 
             </div>
 
             <p className="text-xs text-muted-foreground">
-              Se algum produto não tiver estoque suficiente, o saldo faltante vira um
-              pedido pendente automaticamente.
+              Se algum produto não tiver estoque suficiente na filial do orçamento, a baixa
+              não é feita e nada é alterado.
             </p>
 
             <div className="space-y-1">

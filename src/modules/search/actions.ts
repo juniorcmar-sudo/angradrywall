@@ -1,6 +1,8 @@
 "use server";
 
 import { prisma } from "@/lib/prisma";
+import { getViewScope } from "@/lib/session";
+import { sumStock } from "@/lib/stock";
 
 export type SearchResult = {
   type: "customer" | "product" | "quote" | "sale";
@@ -14,6 +16,7 @@ export async function globalSearch(query: string): Promise<SearchResult[]> {
   const term = query.trim();
   if (term.length < 2) return [];
 
+  const scope = await getViewScope();
   const numericTerm = Number(term);
   const isNumeric = !isNaN(numericTerm);
 
@@ -36,6 +39,7 @@ export async function globalSearch(query: string): Promise<SearchResult[]> {
           { internalCode: { contains: term, mode: "insensitive" } },
         ],
       },
+      include: { productStocks: { where: { branchId: { in: scope.branchIds } } } },
       take: 5,
     }),
     prisma.quote.findMany({
@@ -60,7 +64,7 @@ export async function globalSearch(query: string): Promise<SearchResult[]> {
       type: "product" as const,
       id: p.id,
       title: p.name,
-      subtitle: `[${p.internalCode}] Estoque: ${p.stock}`,
+      subtitle: `[${p.internalCode}] Estoque: ${sumStock(p.productStocks).stock}`,
       href: `/produtos/${p.id}`,
     })),
     ...quotes.map((q) => ({

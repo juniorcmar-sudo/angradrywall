@@ -4,6 +4,9 @@ import { prisma } from "@/lib/prisma";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import type { ActionResult } from "@/types";
+import { getViewScope } from "@/lib/session";
+import { BRANCH_ID, BRANCH_CODES } from "@/lib/branches";
+import { withScopedStock } from "@/lib/stock";
 
 const productSchema = z.object({
   internalCode: z.string().optional(),
@@ -37,6 +40,22 @@ async function generateInternalCode(categoryId?: string | null): Promise<string>
   return `${prefix}-${String(next).padStart(3, "0")}`;
 }
 
+/** Linhas por filial de um produto novo: estoque zerado e preços iguais (Paraty ajusta depois). */
+function branchRowsFor(p: { minimumStock: number; basePriceCommon: number; basePriceDrywall: number }) {
+  return {
+    productStocks: {
+      create: BRANCH_CODES.map((c) => ({ branchId: BRANCH_ID[c], stock: 0, minimumStock: p.minimumStock })),
+    },
+    productPrices: {
+      create: BRANCH_CODES.map((c) => ({
+        branchId: BRANCH_ID[c],
+        priceCommon: p.basePriceCommon,
+        priceDrywall: p.basePriceDrywall,
+      })),
+    },
+  };
+}
+
 export async function createProduct(
   data: z.infer<typeof productSchema>
 ): Promise<ActionResult<{ id: string }>> {
@@ -52,6 +71,7 @@ export async function createProduct(
     const product = await prisma.product.create({
       data: {
         ...productData,
+        ...branchRowsFor(productData),
         internalCode,
         categoryId: productData.categoryId || null,
         productTags: tagIds?.length
@@ -69,6 +89,7 @@ export async function createProduct(
         const product = await prisma.product.create({
           data: {
             ...productData,
+            ...branchRowsFor(productData),
             internalCode: retryCode,
             categoryId: productData.categoryId || null,
             productTags: tagIds?.length
@@ -96,9 +117,26 @@ export async function updateProduct(
   }
 
   const { tagIds, ...productData } = parsed.data;
+  const scope = await getViewScope();
 
   try {
     await prisma.$transaction([
+      // Estoque mínimo vale para as filiais da visão atual.
+      prisma.productStock.updateMany({
+        where: { productId: id, branchId: { in: scope.branchIds } },
+        data: { minimumStock: productData.minimumStock },
+      }),
+      // Preços: por enquanto o formulário edita os preços de Angra (preço por filial vem na etapa 4).
+      prisma.productPrice.upsert({
+        where: { productId_branchId: { productId: id, branchId: BRANCH_ID.ANGRA } },
+        update: { priceCommon: productData.basePriceCommon, priceDrywall: productData.basePriceDrywall },
+        create: {
+          productId: id,
+          branchId: BRANCH_ID.ANGRA,
+          priceCommon: productData.basePriceCommon,
+          priceDrywall: productData.basePriceDrywall,
+        },
+      }),
       prisma.productTag.deleteMany({ where: { productId: id } }),
       prisma.product.update({
         where: { id },
@@ -142,7 +180,8 @@ export async function toggleProductActive(id: string, active: boolean): Promise<
 }
 
 export async function getProducts(search?: string, categoryId?: string, showInactive = false) {
-  return prisma.product.findMany({
+  const scope = await getViewScope();
+  const products = await prisma.product.findMany({
     where: {
       deleted: false,
       ...(showInactive ? {} : { active: true }),
@@ -160,9 +199,12 @@ export async function getProducts(search?: string, categoryId?: string, showInac
     include: {
       category: true,
       productTags: { include: { tag: true } },
+      productStocks: { where: { branchId: { in: scope.branchIds } } },
     },
     orderBy: [{ active: "desc" }, { name: "asc" }],
   });
+  // `stock` / `minimumStock` passam a refletir a visão atual (uma filial ou a soma das duas).
+  return withScopedStock(products);
 }
 
 export async function getCategories() {

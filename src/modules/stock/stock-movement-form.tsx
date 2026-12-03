@@ -18,9 +18,11 @@ import { registerStockMovement } from "./actions";
 import { toast } from "sonner";
 import { Loader2 } from "lucide-react";
 import type { Product } from "@/types";
+import { BRANCH_ID, BRANCH_LABEL, type BranchCode } from "@/lib/branches";
 
 const schema = z.object({
   productId: z.string().min(1, "Selecione um produto"),
+  branchCode: z.enum(["ANGRA", "PARATY"], { message: "Escolha a filial" }),
   type: z.enum([
     "ENTRY_MANUAL",
     "EXIT_BREAK",
@@ -70,15 +72,23 @@ const TYPE_OPTIONS = [
   },
 ] as const;
 
+type ProductWithBranchStock = Product & { branchStocks?: { branchId: string; stock: number }[] };
+
 interface StockMovementFormProps {
-  products: Product[];
+  products: ProductWithBranchStock[];
   defaultProductId?: string;
+  /** Filiais que esta sessão pode movimentar. */
+  branches: BranchCode[];
+  /** Filial da visão atual (nula na visão "Ambas": o usuário escolhe). */
+  defaultBranch?: BranchCode | null;
   onSuccess?: () => void;
 }
 
 export function StockMovementForm({
   products,
   defaultProductId,
+  branches,
+  defaultBranch,
   onSuccess,
 }: StockMovementFormProps) {
   const {
@@ -92,6 +102,7 @@ export function StockMovementForm({
     resolver: zodResolver(schema),
     defaultValues: {
       productId: defaultProductId ?? "",
+      branchCode: (defaultBranch ?? (branches.length === 1 ? branches[0] : undefined)) as BranchCode,
       type: "ENTRY_MANUAL" as const,
       quantity: 1,
       notes: "",
@@ -100,6 +111,9 @@ export function StockMovementForm({
 
   const selectedType = useWatch({ control, name: "type", defaultValue: "ENTRY_MANUAL" });
   const isAdjustment = selectedType === "ADJUSTMENT";
+  const branch = useWatch({ control, name: "branchCode" }) as BranchCode | undefined;
+  const stockFor = (p: ProductWithBranchStock) =>
+    branch ? p.branchStocks?.find((s) => s.branchId === BRANCH_ID[branch])?.stock ?? 0 : p.stock;
 
   async function onSubmit(data: z.infer<typeof schema>) {
     const result = await registerStockMovement(data as Parameters<typeof registerStockMovement>[0]);
@@ -114,6 +128,33 @@ export function StockMovementForm({
 
   return (
     <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
+      {branches.length > 1 ? (
+        <div className="space-y-2">
+          <Label>Filial *</Label>
+          <div className="grid grid-cols-2 gap-2">
+            {branches.map((b) => (
+              <button
+                key={b}
+                type="button"
+                onClick={() => setValue("branchCode", b, { shouldValidate: true })}
+                className={`rounded-lg border-2 px-3 py-2 text-sm font-semibold transition-colors ${
+                  branch === b
+                    ? b === "ANGRA"
+                      ? "border-blue-500 bg-blue-50 text-blue-800"
+                      : "border-amber-500 bg-amber-50 text-amber-800"
+                    : "border-border text-muted-foreground hover:bg-muted/50"
+                }`}
+              >
+                {BRANCH_LABEL[b]}
+              </button>
+            ))}
+          </div>
+          {errors.branchCode && <p className="text-xs text-destructive">{errors.branchCode.message}</p>}
+        </div>
+      ) : (
+        <p className="text-xs text-muted-foreground">Filial: <b>{BRANCH_LABEL[branches[0]]}</b></p>
+      )}
+
       <div className="space-y-2">
         <Label>Produto *</Label>
         <Select
@@ -126,7 +167,7 @@ export function StockMovementForm({
           <SelectContent>
             {products.map((p) => (
               <SelectItem key={p.id} value={p.id}>
-                [{p.internalCode}] {p.name} — Estoque: {p.stock}
+                [{p.internalCode}] {p.name} — Estoque: {stockFor(p)}
               </SelectItem>
             ))}
           </SelectContent>
