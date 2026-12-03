@@ -13,6 +13,7 @@ const COOKIE = "erp_session";
 const ADMIN_EMAIL = "admin@angradrywall.com";
 
 const WINDOW_MS = 15 * 60 * 1000;
+const PENDING_MS = 15 * 60 * 1000; // tempo para escolher a filial após a senha
 const MAX_FAILS_PER_IP = 5;
 const MAX_FAILS_GLOBAL = 30; // proteção contra ataque distribuído
 const GLOBAL_KEY = "login:global";
@@ -48,8 +49,10 @@ export async function POST(req: NextRequest) {
 
     resetRateLimit(ipKey);
 
+    // Sessão PENDENTE: só a senha foi validada. Ainda não tem filial e só vale
+    // por alguns minutos; /api/login/branch conclui o login escolhendo a filial.
     const token = crypto.randomBytes(32).toString("hex");
-    const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
+    const expiresAt = new Date(Date.now() + PENDING_MS);
 
     await prisma.session.create({
       data: {
@@ -59,6 +62,8 @@ export async function POST(req: NextRequest) {
         expiresAt,
       },
     });
+    // Limpeza oportunista de sessões vencidas.
+    prisma.session.deleteMany({ where: { expiresAt: { lt: new Date() } } }).catch(() => {});
 
     const res = NextResponse.json({ ok: true });
     res.cookies.set(COOKIE, token, {
