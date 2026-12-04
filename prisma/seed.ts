@@ -384,6 +384,20 @@ async function main() {
     },
   });
 
+  // Trigger de numeração de orçamentos por filial (o Prisma não cria triggers; idempotente).
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const fs = require("node:fs");
+  const triggerSql: string = fs.readFileSync(
+    "prisma/manual-migrations/filiais-etapa1/05_trigger_numeracao.sql",
+    "utf8"
+  );
+  // O Prisma só executa um comando por chamada: separa função e trigger.
+  const fnSql = triggerSql.slice(triggerSql.indexOf("CREATE OR REPLACE FUNCTION"), triggerSql.indexOf("DROP TRIGGER"));
+  const trSql = triggerSql.slice(triggerSql.indexOf("DROP TRIGGER"));
+  await prisma.$executeRawUnsafe(fnSql);
+  await prisma.$executeRawUnsafe(trSql.slice(0, trSql.indexOf(";") + 1));
+  await prisma.$executeRawUnsafe(trSql.slice(trSql.indexOf(";") + 1).trim());
+
   // Estoque/preços por filial. Em bancos migrados pelo SQL manual não altera nada (skipDuplicates).
   const allProducts = await prisma.product.findMany();
   await prisma.productStock.createMany({

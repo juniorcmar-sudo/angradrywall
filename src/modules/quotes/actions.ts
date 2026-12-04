@@ -5,6 +5,9 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { addDays } from "date-fns";
 import type { Prisma } from "@prisma/client";
+import { requireSession } from "@/lib/session";
+import { InsufficientStockError, decrementStock } from "@/lib/stock";
+import { formatQuoteNumber } from "@/utils/quote-number";
 import type { ActionResult, QuoteStatus } from "@/types";
 
 const quoteItemSchema = z.object({
@@ -51,6 +54,9 @@ export async function createQuote(
 
   const finalTotal = subtotal + quoteData.freightValue - quoteData.discount;
 
+  // O orçamento nasce na filial em que o usuário entrou (etapa 4 refina isto).
+  const session = await requireSession();
+
   try {
     const settings = await prisma.settings.findFirst();
     const expirationDays = settings?.quoteExpirationDays ?? 3;
@@ -58,6 +64,7 @@ export async function createQuote(
     const quote = await prisma.quote.create({
       data: {
         ...quoteData,
+        branchId: session.branchId,
         freightZoneId: freightZoneId || null,
         subtotal,
         finalTotal,
@@ -145,7 +152,8 @@ export async function updateQuoteStatus(
     revalidatePath(`/orcamentos/${id}`);
     revalidatePath("/dashboard");
     return { success: true, data: undefined };
-  } catch {
+  } catch (e) {
+    if (e instanceof InsufficientStockError) return { success: false, error: e.message };
     return { success: false, error: "Erro ao atualizar status" };
   }
 }
@@ -153,9 +161,10 @@ export async function updateQuoteStatus(
 type QuoteStockItem = { productId: string; quantity: number };
 
 /**
- * Baixa o estoque dos itens de um orçamento dentro de uma transação.
- * Quando o estoque é insuficiente, gera um PendingOrder com o saldo faltante
- * e zera o disponível.
+ * Baixa o estoque dos itens de um orçamento, na filial informada, dentro de uma transação.
+ * A baixa é atômica (nunca deixa o saldo negativo). Se QUALQUER item não tiver saldo,
+ * lança InsufficientStockError e a transação inteira é desfeita: a venda não fecha
+ * (sem pedido pendente automático e sem venda parcial).
  *
  * Usado por dois fluxos distintos:
  * - conversão em venda (pagamento confirmado) → EXIT_SALE
@@ -165,60 +174,49 @@ async function deductStockForQuote(
   tx: Prisma.TransactionClient,
   params: {
     items: QuoteStockItem[];
-    customerId: string;
-    quoteId: string;
+    branchId: string;
     movementType: "EXIT_SALE" | "EXIT_UNPAID";
     referenceId: string;
     notesLabel: string;
   }
 ) {
-  const { items, customerId, quoteId, movementType, referenceId, notesLabel } = params;
+  const { items, branchId, movementType, referenceId, notesLabel } = params;
+  const shortages: string[] = [];
 
   for (const item of items) {
-    const product = await tx.product.findUnique({ where: { id: item.productId } });
-    if (!product) continue;
-
-    if (product.stock >= item.quantity) {
-      await tx.product.update({
-        where: { id: item.productId },
-        data: { stock: { decrement: item.quantity } },
-      });
-      await tx.stockMovement.create({
-        data: {
-          productId: item.productId,
-          type: movementType,
-          quantity: item.quantity,
-          notes: notesLabel,
-          referenceId,
-        },
-      });
-    } else {
-      // Estoque insuficiente → pendência com o saldo faltante
-      await tx.pendingOrder.create({
-        data: {
-          customerId,
-          productId: item.productId,
-          quoteId,
-          quantity: item.quantity - product.stock,
-          fulfilled: product.stock,
-        },
-      });
-      if (product.stock > 0) {
-        await tx.product.update({
-          where: { id: item.productId },
-          data: { stock: 0 },
-        });
-        await tx.stockMovement.create({
-          data: {
-            productId: item.productId,
-            type: movementType,
-            quantity: product.stock,
-            notes: `${notesLabel} (parcial)`,
-            referenceId,
-          },
-        });
-      }
+    const ok = await decrementStock(tx, item.productId, branchId, item.quantity);
+    if (!ok) {
+      const p = await tx.product.findUnique({ where: { id: item.productId }, select: { name: true } });
+      shortages.push(p?.name ?? item.productId);
+      continue;
     }
+    await tx.stockMovement.create({
+      data: {
+        productId: item.productId,
+        type: movementType,
+        quantity: item.quantity,
+        notes: notesLabel,
+        referenceId,
+        branchId,
+      },
+    });
+  }
+
+  if (shortages.length) {
+    const branch = await tx.branch.findUnique({ where: { id: branchId } });
+    // A outra filial cobre tudo? Só para orientar a mensagem (a troca de filial vem na etapa 4).
+    const other = await tx.branch.findFirst({ where: { id: { not: branchId }, active: true } });
+    let otherCovers: string | undefined;
+    if (other) {
+      const rows = await tx.productStock.findMany({
+        where: { branchId: other.id, productId: { in: items.map((i) => i.productId) } },
+      });
+      const covers = items.every(
+        (i) => (rows.find((r) => r.productId === i.productId)?.stock ?? 0) >= i.quantity
+      );
+      if (covers) otherCovers = other.name;
+    }
+    throw new InsufficientStockError(branch?.name ?? "a filial", shortages, otherCovers);
   }
 }
 
@@ -234,7 +232,7 @@ export async function releaseQuoteStock(
   try {
     const quote = await prisma.quote.findUnique({
       where: { id },
-      include: { items: true },
+      include: { items: true, branch: true },
     });
     if (!quote) return { success: false, error: "Orçamento não encontrado" };
 
@@ -248,7 +246,7 @@ export async function releaseQuoteStock(
       };
     }
 
-    const label = `Baixa sem pagamento — Orçamento #${String(quote.number).padStart(4, "0")}`;
+    const label = `Baixa sem pagamento — Orçamento ${formatQuoteNumber(quote.branchSeq, quote.branch.quotePrefix)}`;
 
     const claimed = await prisma.$transaction(async (tx) => {
       // Trava atômica: só o primeiro clique consegue marcar o orçamento.
@@ -260,8 +258,7 @@ export async function releaseQuoteStock(
 
       await deductStockForQuote(tx, {
         items: quote.items.map((i) => ({ productId: i.productId, quantity: i.quantity })),
-        customerId: quote.customerId,
-        quoteId: quote.id,
+        branchId: quote.branchId,
         movementType: "EXIT_UNPAID",
         referenceId: quote.id,
         notesLabel: label,
@@ -292,7 +289,8 @@ export async function releaseQuoteStock(
     revalidatePath("/produtos");
     revalidatePath("/dashboard");
     return { success: true, data: undefined };
-  } catch {
+  } catch (e) {
+    if (e instanceof InsufficientStockError) return { success: false, error: e.message };
     return { success: false, error: "Erro ao dar baixa no estoque" };
   }
 }
@@ -315,6 +313,7 @@ async function convertQuoteToSale(quoteId: string) {
       data: {
         quoteId,
         customerId: quote.customerId,
+        branchId: quote.branchId,
         paymentMethod: quote.paymentMethod ?? "PIX",
         subtotal: quote.subtotal,
         freight: quote.freightValue,
@@ -335,8 +334,7 @@ async function convertQuoteToSale(quoteId: string) {
 
     await deductStockForQuote(tx, {
       items: quote.items.map((i) => ({ productId: i.productId, quantity: i.quantity })),
-      customerId: quote.customerId,
-      quoteId: quote.id,
+      branchId: quote.branchId,
       movementType: "EXIT_SALE",
       referenceId: sale.id,
       notesLabel: `Venda #${sale.id}`,
@@ -581,15 +579,28 @@ export async function getReceivableQuotes() {
 }
 
 export async function getQuoteById(id: string) {
-  return prisma.quote.findUnique({
+  const quote = await prisma.quote.findUnique({
     where: { id },
     include: {
       customer: true,
       freightZone: true,
-      items: { include: { product: { include: { category: true } } } },
+      branch: true,
+      items: { include: { product: { include: { category: true, productStocks: true } } } },
       creditInstallments: { orderBy: { sortOrder: "asc" } },
     },
   });
+  if (!quote) return null;
+  // `product.stock` passa a ser o saldo da filial do orçamento.
+  return {
+    ...quote,
+    items: quote.items.map((item) => ({
+      ...item,
+      product: {
+        ...item.product,
+        stock: item.product.productStocks.find((s) => s.branchId === quote.branchId)?.stock ?? 0,
+      },
+    })),
+  };
 }
 
 export async function getQuoteTimeline(quoteId: string) {

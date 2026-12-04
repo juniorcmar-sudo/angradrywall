@@ -6,15 +6,19 @@ import { prisma } from "@/lib/prisma";
 export const SESSION_COOKIE = "erp_session";
 export const VIEW_COOKIE = "erp_view";
 
-export type BranchCode = "ANGRA" | "PARATY";
-/** O que a tela está mostrando: uma filial ou as duas juntas. */
-export type View = BranchCode | "ALL";
+import {
+  BRANCH_CODES,
+  BRANCH_ID,
+  allowedViews,
+  isView,
+  scopeFor,
+  type BranchCode,
+  type View,
+} from "@/lib/branches";
 
-export const BRANCH_ID: Record<BranchCode, string> = {
-  ANGRA: "branch-angra",
-  PARATY: "branch-paraty",
-};
-export const BRANCH_CODES = Object.keys(BRANCH_ID) as BranchCode[];
+// Reexporta para quem já importava daqui.
+export { BRANCH_CODES, BRANCH_ID, allowedViews, isView, scopeFor };
+export type { BranchCode, View };
 
 export interface AppSession {
   id: string;
@@ -63,22 +67,6 @@ export interface ViewScope {
   branchIds: string[];
   /** true quando a sessão pode alternar entre Angra, Paraty e Ambas. */
   canSwitch: boolean;
-}
-
-export function isView(v: unknown): v is View {
-  return v === "ANGRA" || v === "PARATY" || v === "ALL";
-}
-
-/** Quais visões a sessão pode usar. Quem entrou em Paraty só enxerga Paraty. */
-export function allowedViews(session: Pick<AppSession, "branchCode">): View[] {
-  return session.branchCode === "ANGRA" ? ["ANGRA", "PARATY", "ALL"] : ["PARATY"];
-}
-
-export function scopeFor(view: View): Pick<ViewScope, "view" | "branchIds"> {
-  return {
-    view,
-    branchIds: view === "ALL" ? BRANCH_CODES.map((c) => BRANCH_ID[c]) : [BRANCH_ID[view]],
-  };
 }
 
 /**

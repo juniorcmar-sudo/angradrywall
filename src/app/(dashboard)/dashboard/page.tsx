@@ -4,9 +4,11 @@ import { DashboardCards } from "@/modules/dashboard/dashboard-cards";
 import { DashboardCharts } from "@/modules/dashboard/dashboard-charts";
 import { DashboardAlerts } from "@/modules/dashboard/dashboard-alerts";
 import { serialize } from "@/utils/serialize";
+import { getViewScope } from "@/lib/session";
 import { startOfDay, startOfWeek, startOfMonth, subMonths, endOfMonth } from "date-fns";
 
 async function getDashboardData() {
+  const scope = await getViewScope();
   const now = new Date();
   const todayStart = startOfDay(now);
   const weekStart = startOfWeek(now, { weekStartsOn: 1 });
@@ -86,7 +88,13 @@ async function getDashboardData() {
   // Fetch low stock with raw query for comparison
   const lowStockRaw = await prisma.$queryRaw<
     { id: string; name: string; stock: number; minimum_stock: number }[]
-  >`SELECT id, name, stock, minimum_stock FROM products WHERE active = true AND stock <= minimum_stock ORDER BY stock ASC LIMIT 10`;
+  >`SELECT p.id, p.name, SUM(ps.stock)::int AS stock, SUM(ps.minimum_stock)::int AS minimum_stock
+    FROM products p
+    JOIN product_stocks ps ON ps.product_id = p.id
+    WHERE p.active = true AND ps.active = true AND ps.branch_id = ANY(${scope.branchIds})
+    GROUP BY p.id, p.name
+    HAVING SUM(ps.minimum_stock) > 0 AND SUM(ps.stock) <= SUM(ps.minimum_stock)
+    ORDER BY SUM(ps.stock) ASC LIMIT 10`;
 
   const monthlyTotal = Number(monthlySales._sum.total ?? 0);
   const prevMonthTotal = Number(prevMonthSales._sum.total ?? 0);
