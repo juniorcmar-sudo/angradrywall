@@ -146,6 +146,7 @@ export function SettingsForm({ settings }: SettingsFormProps) {
         </CardContent>
       </Card>
 
+      <div className="grid grid-cols-1 2xl:grid-cols-2 gap-6">
       <Card>
         <CardHeader>
           <CardTitle className="text-base">Orçamentos</CardTitle>
@@ -193,6 +194,7 @@ export function SettingsForm({ settings }: SettingsFormProps) {
           </p>
         </CardContent>
       </Card>
+      </div>
 
       <Button type="submit" disabled={isSubmitting}>
         {isSubmitting && <Loader2 className="w-4 h-4 mr-2 animate-spin" />}

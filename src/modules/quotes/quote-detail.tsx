@@ -419,7 +419,7 @@ export function QuoteDetail({ quote, companyName, companyPhone, companyAddress, 
           {isDraft && (
             <Button
               size="sm"
-              className="bg-blue-600 hover:bg-blue-700 text-white"
+              className="bg-blue-600 hover:brightness-110 text-white"
               onClick={handleSendClick}
               disabled={loading}
             >
@@ -455,7 +455,7 @@ export function QuoteDetail({ quote, companyName, companyPhone, companyAddress, 
               <DropdownMenuTrigger asChild>
                 <Button
                   size="sm"
-                  className="bg-emerald-600 hover:bg-emerald-700 text-white"
+                  className="bg-emerald-600 hover:brightness-110 text-white"
                   disabled={loading}
                 >
                   <CheckCircle className="w-3.5 h-3.5 mr-1" />
@@ -649,7 +649,7 @@ export function QuoteDetail({ quote, companyName, companyPhone, companyAddress, 
                 <div className="grid grid-cols-2 gap-2">
                   <Button
                     size="sm"
-                    className="w-full bg-blue-600 hover:bg-blue-700 text-white border-0"
+                    className="w-full bg-blue-600 hover:brightness-110 text-white border-0"
                     onClick={() => window.open(`/api/orcamentos/${quote.id}/cupom`, "_blank")}
                   >
                     <Printer className="w-3.5 h-3.5 mr-1.5" />
@@ -670,7 +670,7 @@ export function QuoteDetail({ quote, companyName, companyPhone, companyAddress, 
                       value: Number(ci.value.toString()),
                     }))}
                     className="w-full"
-                    buttonClassName="w-full bg-blue-600 hover:bg-blue-700 text-white border-0 h-9 text-sm"
+                    buttonClassName="w-full bg-blue-600 hover:brightness-110 text-white border-0 h-9 text-sm"
                     size="sm"
                   />
                 </div>
@@ -822,7 +822,7 @@ export function QuoteDetail({ quote, companyName, companyPhone, companyAddress, 
               Cancelar
             </Button>
             <Button
-              className="bg-orange-600 hover:bg-orange-700 text-white"
+              className="bg-orange-600 hover:brightness-110 text-white"
               onClick={handleReleaseStock}
               disabled={loading}
             >

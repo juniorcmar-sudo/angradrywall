@@ -1,5 +1,8 @@
 @import "tailwindcss";
 
+/* Tema escuro por classe (`html.dark`), escolhido no botão do cabeçalho. O padrão continua sendo o claro. */
+@custom-variant dark (&:where(.dark, .dark *));
+
 @layer base {
   :root {
     --background: 0 0% 97%;
@@ -31,6 +34,58 @@
     --sidebar-accent-foreground: 210 40% 92%;
     --sidebar-border: 220 50% 20%;
     --sidebar-ring: 38 96% 50%;
+  }
+}
+
+@layer base {
+  .dark {
+    color-scheme: dark;
+    --background: 222 28% 8%;
+    --foreground: 210 20% 92%;
+    --card: 222 26% 11%;
+    --card-foreground: 210 20% 92%;
+    --popover: 222 26% 12%;
+    --popover-foreground: 210 20% 92%;
+    --primary: 38 96% 50%;
+    --primary-foreground: 220 60% 10%;
+    --secondary: 220 20% 17%;
+    --secondary-foreground: 210 20% 88%;
+    --muted: 220 20% 15%;
+    --muted-foreground: 215 14% 64%;
+    --accent: 220 20% 19%;
+    --accent-foreground: 210 20% 92%;
+    --destructive: 0 70% 52%;
+    --destructive-foreground: 0 0% 98%;
+    --border: 220 18% 21%;
+    --input: 220 18% 24%;
+    --ring: 38 96% 50%;
+
+    --sidebar-background: 222 45% 6%;
+    --sidebar-foreground: 210 30% 86%;
+    --sidebar-accent: 220 40% 14%;
+    --sidebar-accent-foreground: 210 40% 94%;
+    --sidebar-border: 220 35% 13%;
+
+    /* Paleta do Tailwind reescrita para o escuro: fundos claros (50–200) viram tons escuros
+       e textos escuros (700–900) viram tons claros. 400–600 ficam como estão. */
+    --color-red-50: hsl(0 45% 14%);     --color-red-100: hsl(0 45% 18%);     --color-red-200: hsl(0 45% 28%);
+    --color-red-300: hsl(0 60% 45%);    --color-red-700: hsl(0 85% 74%);     --color-red-800: hsl(0 85% 80%);    --color-red-900: hsl(0 85% 86%);
+    --color-orange-50: hsl(24 45% 13%); --color-orange-100: hsl(24 45% 17%); --color-orange-200: hsl(24 45% 27%);
+    --color-orange-300: hsl(24 60% 45%);--color-orange-700: hsl(24 90% 72%); --color-orange-800: hsl(24 90% 78%); --color-orange-900: hsl(24 90% 85%);
+    --color-amber-50: hsl(38 45% 13%);  --color-amber-100: hsl(38 45% 17%);  --color-amber-200: hsl(38 45% 27%);
+    --color-amber-300: hsl(38 60% 45%); --color-amber-700: hsl(38 92% 70%);  --color-amber-800: hsl(38 92% 76%);  --color-amber-900: hsl(38 92% 84%);
+    --color-yellow-50: hsl(48 45% 13%); --color-yellow-100: hsl(48 45% 17%); --color-yellow-200: hsl(48 45% 27%);
+    --color-yellow-700: hsl(48 90% 68%);--color-yellow-800: hsl(48 90% 75%);
+    --color-emerald-50: hsl(158 40% 12%);--color-emerald-100: hsl(158 40% 16%);--color-emerald-200: hsl(158 40% 25%);
+    --color-emerald-300: hsl(158 50% 40%);--color-emerald-700: hsl(158 70% 66%);--color-emerald-800: hsl(158 70% 74%);--color-emerald-900: hsl(158 70% 82%);
+    --color-green-50: hsl(142 40% 12%); --color-green-100: hsl(142 40% 16%); --color-green-200: hsl(142 40% 25%);
+    --color-green-700: hsl(142 65% 66%);--color-green-800: hsl(142 65% 74%);
+    --color-blue-50: hsl(217 50% 14%);  --color-blue-100: hsl(217 50% 18%);  --color-blue-200: hsl(217 50% 28%);
+    --color-blue-300: hsl(217 60% 45%); --color-blue-700: hsl(217 90% 74%);  --color-blue-800: hsl(217 90% 80%);  --color-blue-900: hsl(217 90% 86%);
+    --color-violet-50: hsl(262 40% 15%);--color-violet-100: hsl(262 40% 19%);--color-violet-700: hsl(262 85% 76%);--color-violet-800: hsl(262 85% 82%);
+    --color-purple-50: hsl(270 40% 15%);--color-purple-100: hsl(270 40% 19%);--color-purple-700: hsl(270 80% 76%);--color-purple-800: hsl(270 80% 82%);
+    --color-zinc-100: hsl(220 15% 18%); --color-zinc-200: hsl(220 15% 24%);  --color-zinc-600: hsl(220 10% 62%);
+    --color-gray-100: hsl(220 15% 18%); --color-gray-600: hsl(220 10% 62%);
   }
 }
 

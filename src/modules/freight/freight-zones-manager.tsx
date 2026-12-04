@@ -19,10 +19,10 @@ import { Plus, Pencil, Loader2, Truck, Trash2 } from "lucide-react";
 import { createFreightZone, updateFreightZone, toggleFreightZone, deleteFreightZone } from "./actions";
 import { toast } from "sonner";
 import { formatCurrency } from "@/utils/currency";
-import { BranchIdBadge } from "@/components/layout/branch-badge";
+import { BranchBadge } from "@/components/layout/branch-badge";
 import { BranchPicker } from "@/components/layout/branch-picker";
 import { useBranch } from "@/components/layout/branch-context";
-import { BRANCH_CODES, type BranchCode } from "@/lib/branches";
+import { BRANCH_CODES, BRANCH_ID, type BranchCode } from "@/lib/branches";
 import type { FreightZone } from "@/types";
 
 const schema = z.object({
@@ -108,9 +108,54 @@ export function FreightZonesManager({ zones: initialZones }: FreightZonesManager
     }
   }
 
+  const renderZone = (zone: FreightZone) => (
+    <Card key={zone.id} className={!zone.active ? "opacity-60" : ""}>
+      <CardContent className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 py-3">
+        <div className="flex items-center gap-3 min-w-0 flex-1 basis-40">
+          <Truck className="w-4 h-4 text-muted-foreground flex-shrink-0" />
+          <div className="min-w-0">
+            <p className="font-medium truncate">{zone.name}</p>
+            <p className="text-sm text-muted-foreground flex items-center gap-2">
+              {formatCurrency(Number(zone.price.toString()))}
+              {!zone.active && <Badge variant="secondary">Inativa</Badge>}
+            </p>
+          </div>
+        </div>
+        <div className="flex items-center gap-1.5 flex-shrink-0">
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => {
+              setEditingZone(zone);
+              resetEdit({ name: zone.name, price: Number(zone.price.toString()) });
+            }}
+          >
+            <Pencil className="w-3.5 h-3.5" />
+          </Button>
+          <Button size="sm" variant="outline" onClick={() => handleToggle(zone)}>
+            {zone.active ? "Desativar" : "Ativar"}
+          </Button>
+          <Button
+            size="sm"
+            variant="outline"
+            className="text-destructive hover:text-destructive"
+            onClick={() => setDeleteTarget(zone)}
+          >
+            <Trash2 className="w-3.5 h-3.5" />
+          </Button>
+        </div>
+      </CardContent>
+    </Card>
+  );
+
+  const gridCls = "grid gap-3 grid-cols-1 md:grid-cols-2 2xl:grid-cols-3 items-start";
+
   return (
-    <div className="max-w-2xl space-y-6">
-      <div className="flex justify-end">
+    <div className="space-y-6 max-w-[1600px]">
+      <div className="flex items-center justify-between gap-3">
+        <p className="text-sm text-muted-foreground">
+          {initialZones.length} zona{initialZones.length !== 1 ? "s" : ""} de frete
+        </p>
         <Button onClick={() => setCreateOpen(true)}>
           <Plus className="w-4 h-4 mr-2" />
           Nova Zona de Frete
@@ -122,55 +167,28 @@ export function FreightZonesManager({ zones: initialZones }: FreightZonesManager
           <Truck className="w-12 h-12 mx-auto mb-4 opacity-30" />
           <p>Nenhuma zona cadastrada</p>
         </div>
-      ) : (
-        <div className="grid gap-3">
-          {initialZones.map((zone) => (
-            <Card key={zone.id} className={!zone.active ? "opacity-60" : ""}>
-              <CardContent className="flex items-center justify-between py-4">
-                <div className="flex items-center gap-3">
-                  <Truck className="w-4 h-4 text-muted-foreground" />
-                  <div>
-                    <p className="font-medium">{zone.name}</p>
-                    <p className="text-sm text-muted-foreground">
-                      {formatCurrency(Number(zone.price.toString()))}
-                    </p>
-                  </div>
-                  {showBranch && <BranchIdBadge branchId={zone.branchId} />}
-                  {!zone.active && (
-                    <Badge variant="secondary">Inativa</Badge>
-                  )}
-                </div>
+      ) : showBranch ? (
+        // Visão "Ambas": Angra e Paraty lado a lado, cada uma com sua grade.
+        <div className="grid gap-6 xl:grid-cols-2 items-start">
+          {BRANCH_CODES.map((code) => {
+            const list = initialZones.filter((z) => z.branchId === BRANCH_ID[code]);
+            return (
+              <section key={code} className="space-y-3">
                 <div className="flex items-center gap-2">
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={() => {
-                      setEditingZone(zone);
-                      resetEdit({ name: zone.name, price: Number(zone.price.toString()) });
-                    }}
-                  >
-                    <Pencil className="w-3.5 h-3.5" />
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={() => handleToggle(zone)}
-                  >
-                    {zone.active ? "Desativar" : "Ativar"}
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    className="text-destructive hover:text-destructive"
-                    onClick={() => setDeleteTarget(zone)}
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </Button>
+                  <BranchBadge branch={code} />
+                  <span className="text-xs text-muted-foreground">{list.length} zona{list.length !== 1 ? "s" : ""}</span>
                 </div>
-              </CardContent>
-            </Card>
-          ))}
+                {list.length === 0 ? (
+                  <p className="text-sm text-muted-foreground py-4">Nenhuma zona nesta filial</p>
+                ) : (
+                  <div className="grid gap-3 grid-cols-1 2xl:grid-cols-2 items-start">{list.map(renderZone)}</div>
+                )}
+              </section>
+            );
+          })}
         </div>
+      ) : (
+        <div className={gridCls}>{initialZones.map(renderZone)}</div>
       )}
 
       {/* Create dialog */}
