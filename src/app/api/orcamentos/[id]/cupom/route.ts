@@ -4,6 +4,7 @@ import { formatCurrency } from "@/utils/currency";
 import { format } from "date-fns";
 import { ptBR } from "date-fns/locale";
 import type { NextRequest } from "next/server";
+import { getSession } from "@/lib/session";
 
 const PAYMENT_LABEL: Record<string, string> = {
   PIX: "PIX",
@@ -25,6 +26,7 @@ export async function GET(
   _req: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  if (!(await getSession())) return new Response("Não autorizado", { status: 401 });
   const { id } = await params;
 
   const [quote, settings] = await Promise.all([

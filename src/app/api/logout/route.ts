@@ -8,5 +8,6 @@ export async function POST(req: NextRequest) {
   }
   const res = NextResponse.json({ ok: true });
   res.cookies.delete("erp_session");
+  res.cookies.delete("erp_view");
   return res;
 }
