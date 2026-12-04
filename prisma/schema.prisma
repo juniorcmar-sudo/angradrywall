@@ -41,6 +41,8 @@ enum StockMovementType {
   ENTRY_RESTOCK
   EXIT_SALE
   EXIT_UNPAID
+  TRANSFER_OUT
+  TRANSFER_IN
   EXIT_LOSS
   EXIT_DAMAGE
   EXIT_BREAK
@@ -60,6 +62,70 @@ enum TimelineEntityType {
   SALE
   PRODUCT
   STOCK
+}
+
+// ─── Branches (filiais) ───────────────────────────────────────────────────────
+// ids fixos: "branch-angra" e "branch-paraty". As colunas branch_id das tabelas
+// existentes têm DEFAULT 'branch-angra' (transição: o código antigo continua
+// gravando em Angra sem alteração).
+
+model Branch {
+  id           String   @id
+  code         String   @unique
+  name         String
+  quotePrefix  String   @default("") @map("quote_prefix")
+  nextQuoteSeq Int      @default(1) @map("next_quote_seq")
+  address      String?
+  phone        String?
+  monthlyGoal  Decimal? @map("monthly_goal") @db.Decimal(10, 2)
+  active       Boolean  @default(true)
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  sessions       Session[]
+  productStocks  ProductStock[]
+  productPrices  ProductPrice[]
+  stockMovements StockMovement[]
+  freightZones   FreightZone[]
+  quotes         Quote[]
+  sales          Sale[]
+  pendingOrders  PendingOrder[]
+  timelineEvents TimelineEvent[]
+
+  @@map("branches")
+}
+
+// Saldo e estoque mínimo do produto em cada filial.
+model ProductStock {
+  productId    String   @map("product_id")
+  branchId     String   @map("branch_id")
+  stock        Int      @default(0)
+  minimumStock Int      @default(0) @map("minimum_stock")
+  active       Boolean  @default(true)
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+  branch  Branch  @relation(fields: [branchId], references: [id])
+
+  @@id([productId, branchId])
+  @@index([branchId])
+  @@map("product_stocks")
+}
+
+// Preço comum e gesseiro do produto em cada filial.
+model ProductPrice {
+  productId    String   @map("product_id")
+  branchId     String   @map("branch_id")
+  priceCommon  Decimal  @map("price_common") @db.Decimal(10, 2)
+  priceDrywall Decimal  @map("price_drywall") @db.Decimal(10, 2)
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+  branch  Branch  @relation(fields: [branchId], references: [id])
+
+  @@id([productId, branchId])
+  @@index([branchId])
+  @@map("product_prices")
 }
 
 // ─── Users ────────────────────────────────────────────────────────────────────
@@ -83,9 +149,12 @@ model Session {
   userId    String   @map("user_id")
   token     String   @unique
   expiresAt DateTime @map("expires_at")
+  // Filial escolhida no login. Nulo = sessão antiga (exige novo login).
+  branchId  String?  @map("branch_id")
   createdAt DateTime @default(now()) @map("created_at")
 
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user   User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  branch Branch? @relation(fields: [branchId], references: [id])
 
   @@map("sessions")
 }
@@ -156,6 +225,8 @@ model Product {
   brand            String?
   description      String?
   categoryId       String?  @map("category_id")
+  // LEGADO: saldo e preços agora vivem em ProductStock / ProductPrice (por filial).
+  // Estas colunas ficam congeladas e serão removidas na migração de limpeza.
   stock            Int      @default(0)
   minimumStock     Int      @default(0) @map("minimum_stock")
   basePriceCommon  Decimal  @map("base_price_common") @db.Decimal(10, 2)
@@ -171,6 +242,8 @@ model Product {
   quoteItems     QuoteItem[]
   saleItems      SaleItem[]
   pendingOrders  PendingOrder[]
+  productStocks  ProductStock[]
+  productPrices  ProductPrice[]
 
   @@map("products")
 }
@@ -195,10 +268,16 @@ model StockMovement {
   quantity    Int
   notes       String?
   referenceId String?           @map("reference_id")
+  branchId    String            @default("branch-angra") @map("branch_id")
+  // Liga a saída e a entrada de uma mesma transferência entre filiais.
+  transferId  String?           @map("transfer_id")
   createdAt   DateTime          @default(now()) @map("created_at")
 
   product Product @relation(fields: [productId], references: [id])
+  branch  Branch  @relation(fields: [branchId], references: [id])
 
+  @@index([branchId, createdAt])
+  @@index([transferId])
   @@map("stock_movements")
 }
 
@@ -206,14 +285,17 @@ model StockMovement {
 
 model FreightZone {
   id        String   @id @default(cuid())
-  name      String   @unique
+  name      String
   price     Decimal  @db.Decimal(10, 2)
   active    Boolean  @default(true)
+  branchId  String   @default("branch-angra") @map("branch_id")
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
 
+  branch Branch  @relation(fields: [branchId], references: [id])
   quotes Quote[]
 
+  @@unique([branchId, name])
   @@map("freight_zones")
 }
 
@@ -221,7 +303,11 @@ model FreightZone {
 
 model Quote {
   id            String        @id @default(cuid())
+  // Identificador interno global (não exibir). O número exibido é branchSeq + prefixo da filial.
   number        Int           @unique @default(autoincrement())
+  // Numeração por filial, atribuída por trigger no banco (0 = "gerar"). Angra: 1,2,3… Paraty: P1,P2…
+  branchSeq     Int           @default(0) @map("branch_seq")
+  branchId      String        @default("branch-angra") @map("branch_id")
   customerId    String        @map("customer_id")
   status        QuoteStatus   @default(DRAFT)
   paymentMethod PaymentMethod? @map("payment_method")
@@ -246,12 +332,15 @@ model Quote {
   createdAt     DateTime      @default(now()) @map("created_at")
   updatedAt     DateTime      @updatedAt @map("updated_at")
 
+  branch             Branch                   @relation(fields: [branchId], references: [id])
   customer           Customer                 @relation(fields: [customerId], references: [id])
   freightZone        FreightZone?             @relation(fields: [freightZoneId], references: [id])
   items              QuoteItem[]
   creditInstallments QuoteCreditInstallment[]
   sale               Sale?
 
+  @@unique([branchId, branchSeq])
+  @@index([branchId, status])
   @@map("quotes")
 }
 
@@ -292,12 +381,16 @@ model Sale {
   freight       Decimal       @default(0) @db.Decimal(10, 2)
   total         Decimal       @db.Decimal(10, 2)
   paidAt        DateTime?     @map("paid_at")
+  // Filial onde a venda foi registrada (pode diferir da filial do orçamento).
+  branchId      String        @default("branch-angra") @map("branch_id")
   createdAt     DateTime      @default(now()) @map("created_at")
 
   quote    Quote      @relation(fields: [quoteId], references: [id])
   customer Customer   @relation(fields: [customerId], references: [id])
+  branch   Branch     @relation(fields: [branchId], references: [id])
   items    SaleItem[]
 
+  @@index([branchId, createdAt])
   @@map("sales")
 }
 
@@ -326,12 +419,15 @@ model PendingOrder {
   fulfilled  Int                @default(0)
   status     PendingOrderStatus @default(WAITING)
   notes      String?
+  branchId   String             @default("branch-angra") @map("branch_id")
   createdAt  DateTime           @default(now()) @map("created_at")
   updatedAt  DateTime           @updatedAt @map("updated_at")
 
   customer Customer @relation(fields: [customerId], references: [id])
   product  Product  @relation(fields: [productId], references: [id])
+  branch   Branch   @relation(fields: [branchId], references: [id])
 
+  @@index([branchId, status])
   @@map("pending_orders")
 }
 
@@ -344,7 +440,10 @@ model TimelineEvent {
   action      String
   description String?
   metadata    Json?
+  branchId    String?            @map("branch_id")
   createdAt   DateTime           @default(now()) @map("created_at")
+
+  branch Branch? @relation(fields: [branchId], references: [id])
 
   @@map("timeline_events")
 }

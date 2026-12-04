@@ -27,6 +27,17 @@ async function main() {
     },
   });
 
+  // Filiais (Angra + Paraty) — precisam existir antes de frete/estoque.
+  await prisma.branch.upsert({
+    where: { id: "branch-angra" },
+    update: {},
+    create: { id: "branch-angra", code: "ANGRA", name: "Angra dos Reis", quotePrefix: "" },
+  });
+  await prisma.branch.upsert({
+    where: { id: "branch-paraty" },
+    update: {},
+    create: { id: "branch-paraty", code: "PARATY", name: "Paraty", quotePrefix: "P" },
+  });
   // Categories
   const [
     catPlacas,
@@ -326,9 +337,9 @@ async function main() {
 
   for (const zone of freightZones) {
     await prisma.freightZone.upsert({
-      where: { name: zone.name },
+      where: { branchId_name: { branchId: "branch-angra", name: zone.name } },
       update: {},
-      create: zone,
+      create: { ...zone, branchId: "branch-angra" },
     });
   }
 
@@ -371,6 +382,25 @@ async function main() {
       phone1: "(22) 99444-5566",
       address: "Av. Brasil, 456 - Japuíba",
     },
+  });
+
+  // Estoque/preços por filial. Em bancos migrados pelo SQL manual não altera nada (skipDuplicates).
+  const allProducts = await prisma.product.findMany();
+  await prisma.productStock.createMany({
+    data: allProducts.flatMap((p: { id: string; stock: number; minimumStock: number; active: boolean }) => [
+      { productId: p.id, branchId: "branch-angra", stock: p.stock, minimumStock: p.minimumStock, active: p.active },
+      { productId: p.id, branchId: "branch-paraty", stock: 0, minimumStock: 0, active: p.active },
+    ]),
+    skipDuplicates: true,
+  });
+  await prisma.productPrice.createMany({
+    data: allProducts.flatMap((p: { id: string; basePriceCommon: unknown; basePriceDrywall: unknown }) =>
+      ["branch-angra", "branch-paraty"].map((branchId) => ({
+        productId: p.id, branchId,
+        priceCommon: p.basePriceCommon, priceDrywall: p.basePriceDrywall,
+      }))
+    ),
+    skipDuplicates: true,
   });
 
   console.log("✅ Seed completo!");
