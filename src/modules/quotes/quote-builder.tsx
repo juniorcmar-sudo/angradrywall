@@ -38,6 +38,8 @@ import {
   calculatePriceWithFee,
   PAYMENT_METHOD_LABELS,
 } from "@/utils/currency";
+import { BranchPicker } from "@/components/layout/branch-picker";
+import { BRANCH_ID, codeFromBranchId, type BranchCode } from "@/lib/branches";
 import type { Customer, Product, FreightZone, QuoteWithDetails } from "@/types";
 
 const schema = z.object({
@@ -78,11 +80,22 @@ interface CreditInstallmentEntry {
   value: number;
 }
 
+type BuilderProduct = Product & {
+  branchPrices?: { branchId: string; priceCommon: unknown; priceDrywall: unknown }[];
+  branchStocks?: { branchId: string; stock: number }[];
+};
+
 interface QuoteBuilderProps {
   customers: Customer[];
-  products: Product[];
+  products: BuilderProduct[];
+  /** Zonas de frete das filiais permitidas (o builder mostra só as da filial escolhida). */
   freightZones: FreightZone[];
-  companyAddress?: string | null;
+  /** Filiais em que esta sessão pode criar orçamento. */
+  branches: BranchCode[];
+  /** Filial pré-selecionada (a da visão atual; em "Ambas", a do login). */
+  defaultBranch: BranchCode;
+  /** Endereço de retirada por filial. */
+  branchAddresses?: Partial<Record<BranchCode, string | null>>;
   initialQuote?: QuoteWithDetails;
   debitFeePercent?: number;
   linkFeePercent?: number;
@@ -110,14 +123,22 @@ type NewCustomerData = z.infer<typeof newCustomerSchema>;
 export function QuoteBuilder({
   customers,
   products,
-  freightZones,
-  companyAddress,
+  freightZones: allFreightZones,
+  branches,
+  defaultBranch,
+  branchAddresses,
   initialQuote,
   debitFeePercent = 1.99,
   linkFeePercent = 12.71,
 }: QuoteBuilderProps) {
   const router = useRouter();
   const isEditing = !!initialQuote;
+  // Filial do orçamento: define preços, frete e retirada. Na edição não muda.
+  const [branch, setBranch] = useState<BranchCode>(
+    (initialQuote && codeFromBranchId(initialQuote.branchId)) || defaultBranch
+  );
+  const freightZones = allFreightZones.filter((z) => z.branchId === BRANCH_ID[branch]);
+  const companyAddress = branchAddresses?.[branch] ?? null;
 
   // Derive initial values from initialQuote if present
   const initCustomer = initialQuote
@@ -312,13 +333,19 @@ export function QuoteBuilder({
         p.internalCode.toLowerCase().includes(productSearch.toLowerCase()))
   );
 
-  function getBasePrice(product: Product, customer: Customer | null) {
-    return customer?.type === "DRYWALL_WORKER"
-      ? Number(product.basePriceDrywall.toString())
-      : Number(product.basePriceCommon.toString());
+  function getBasePrice(product: BuilderProduct, customer: Customer | null, b: BranchCode = branch) {
+    const row = product.branchPrices?.find((p) => p.branchId === BRANCH_ID[b]);
+    const drywall = customer?.type === "DRYWALL_WORKER";
+    if (row) return Number(String(drywall ? row.priceDrywall : row.priceCommon));
+    return drywall ? Number(product.basePriceDrywall.toString()) : Number(product.basePriceCommon.toString());
   }
 
-  function addProduct(product: Product) {
+  // Estoque exibido = o da filial do orçamento.
+  function stockOf(product: BuilderProduct) {
+    return product.branchStocks?.find((s) => s.branchId === BRANCH_ID[branch])?.stock ?? product.stock;
+  }
+
+  function addProduct(product: BuilderProduct) {
     const existing = items.find((i) => i.productId === product.id);
     if (existing) {
       updateQuantity(product.id, existing.quantity + 1);
@@ -364,13 +391,13 @@ export function QuoteBuilder({
     );
   }
 
-  function recalculatePrices(method: string | null, customer?: Customer | null) {
+  function recalculatePrices(method: string | null, customer?: Customer | null, b: BranchCode = branch) {
     const cust = customer !== undefined ? customer : selectedCustomer;
-    if (!cust) return;
+    if (!cust && b === branch) return;
     const updated = items.map((item) => {
       const product = products.find((p) => p.id === item.productId);
       if (!product) return item;
-      const base = getBasePrice(product, cust);
+      const base = getBasePrice(product, cust, b);
       const finalPrice = method
         ? calculatePriceWithFee(base, method, debitFeePercent, linkFeePercent)
         : base;
@@ -378,6 +405,18 @@ export function QuoteBuilder({
     });
     setItems(updated);
     syncItems(updated);
+  }
+
+  function handleBranchChange(b: BranchCode) {
+    if (b === branch || isEditing) return;
+    setBranch(b);
+    // Preços e zonas de frete são da filial: reprecifica os itens e limpa a zona escolhida.
+    recalculatePrices(paymentMethod, undefined, b);
+    setValue("freightZoneId", undefined);
+    if (freightMode === "delivery") {
+      setValue("freightValue", 0);
+      setFreightValue(0);
+    }
   }
 
   function handlePaymentChange(method: string) {
@@ -470,6 +509,7 @@ export function QuoteBuilder({
     } else {
       const result = await createQuote({
         ...data,
+        branchCode: branch,
         items,
         installments: installmentsVal,
         installmentValue: installmentValueVal,
@@ -493,6 +533,27 @@ export function QuoteBuilder({
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {/* Left: Configuration */}
         <div className="lg:col-span-2 space-y-4">
+
+          {/* Filial */}
+          {(branches.length > 1 || isEditing) && (
+            <Card>
+              <CardHeader>
+                <CardTitle className="text-base">Filial do orçamento</CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-2">
+                <BranchPicker
+                  branches={isEditing ? [branch] : branches}
+                  value={branch}
+                  onChange={handleBranchChange}
+                />
+                <p className="text-xs text-muted-foreground">
+                  {isEditing
+                    ? "A filial não muda depois que o orçamento é criado."
+                    : "Define os preços, a numeração (Paraty usa #P) e as zonas de frete. Preços e frete são recalculados ao trocar."}
+                </p>
+              </CardContent>
+            </Card>
+          )}
 
           {/* Customer Search */}
           <Card>
@@ -1031,7 +1092,7 @@ export function QuoteBuilder({
                           <div>
                             <p className="text-sm font-medium">{p.name}</p>
                             <p className="text-xs text-muted-foreground">
-                              [{p.internalCode}] · Estoque: {p.stock}
+                              [{p.internalCode}] · Estoque: {stockOf(p)}
                             </p>
                           </div>
                           <div className="text-right">

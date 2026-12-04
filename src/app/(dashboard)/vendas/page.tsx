@@ -2,9 +2,12 @@ import { Header } from "@/components/layout/header";
 import { prisma } from "@/lib/prisma";
 import { SalesTable } from "@/modules/sales/sales-table";
 import { serialize } from "@/utils/serialize";
+import { branchFilter, getViewScope } from "@/lib/session";
 
 async function getSales() {
+  const scope = await getViewScope();
   return prisma.sale.findMany({
+    where: branchFilter(scope),
     include: {
       customer: true,
       quote: true,

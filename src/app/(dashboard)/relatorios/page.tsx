@@ -3,8 +3,11 @@ import { prisma } from "@/lib/prisma";
 import { ReportsView } from "@/modules/reports/reports-view";
 import { serialize } from "@/utils/serialize";
 import { startOfMonth, startOfYear } from "date-fns";
+import { branchFilter, getViewScope } from "@/lib/session";
 
 async function getReportsData() {
+  const scope = await getViewScope();
+  const bf = branchFilter(scope);
   const now = new Date();
   const monthStart = startOfMonth(now);
   const yearStart = startOfYear(now);
@@ -17,31 +20,33 @@ async function getReportsData() {
     quoteConversion,
   ] = await Promise.all([
     prisma.sale.aggregate({
-      where: { createdAt: { gte: monthStart } },
+      where: { ...bf, createdAt: { gte: monthStart } },
       _sum: { total: true },
       _count: true,
     }),
     prisma.sale.aggregate({
-      where: { createdAt: { gte: yearStart } },
+      where: { ...bf, createdAt: { gte: yearStart } },
       _sum: { total: true },
       _count: true,
     }),
     prisma.saleItem.groupBy({
       by: ["productId"],
+      where: { sale: bf },
       _sum: { quantity: true, total: true },
       orderBy: { _sum: { total: "desc" } },
       take: 10,
     }),
     prisma.sale.groupBy({
       by: ["customerId"],
+      where: bf,
       _sum: { total: true },
       _count: true,
       orderBy: { _sum: { total: "desc" } },
       take: 10,
     }),
     Promise.all([
-      prisma.quote.count(),
-      prisma.quote.count({ where: { status: "PAID" } }),
+      prisma.quote.count({ where: bf }),
+      prisma.quote.count({ where: { ...bf, status: "PAID" } }),
     ]),
   ]);
 

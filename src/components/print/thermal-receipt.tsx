@@ -1,4 +1,5 @@
 import { format } from "date-fns";
+import { quoteNumberPadded } from "@/utils/quote-number";
 import { ptBR } from "date-fns/locale";
 import { formatCurrency } from "@/utils/currency";
 
@@ -24,6 +25,8 @@ interface ReceiptCustomer {
 
 interface ReceiptQuote {
   number: number;
+  branchId: string;
+  branchSeq: number;
   status: string;
   createdAt: Date;
   updatedAt: Date;
@@ -288,7 +291,7 @@ export function ThermalReceipt({ quote, settings }: ThermalReceiptProps) {
         {/* Título */}
         <div className="title">{isPaid ? "FECHAMENTO DE CONTA" : "ORÇAMENTO"}</div>
         <div className="order-num">
-          ORÇAMENTO {String(quote.number).padStart(4, "0")}
+          ORÇAMENTO {quoteNumberPadded(quote)}
         </div>
 
         {/* Meta */}

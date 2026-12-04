@@ -1,5 +1,6 @@
 "use server";
 
+import { branchFilter, getViewScope } from "@/lib/session";
 import { prisma } from "@/lib/prisma";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
@@ -91,6 +92,7 @@ export async function deleteCustomer(id: string): Promise<ActionResult<void>> {
 }
 
 export async function getCustomers(search?: string) {
+  const bf = branchFilter(await getViewScope());
   return prisma.customer.findMany({
     where: {
       active: true,
@@ -105,26 +107,30 @@ export async function getCustomers(search?: string) {
           }
         : {}),
     },
-    include: { _count: { select: { quotes: true, sales: true } } },
+    include: { _count: { select: { quotes: { where: bf }, sales: { where: bf } } } },
     orderBy: { name: "asc" },
   });
 }
 
 export async function getCustomerById(id: string) {
+  // Cliente é compartilhado, mas o histórico (orçamentos/vendas) respeita a visão e a filial da sessão.
+  const bf = branchFilter(await getViewScope());
   return prisma.customer.findUnique({
     where: { id },
     include: {
       quotes: {
+        where: bf,
         take: 10,
         orderBy: { createdAt: "desc" },
         include: { items: { include: { product: true } } },
       },
       sales: {
+        where: bf,
         take: 10,
         orderBy: { createdAt: "desc" },
         include: { items: { include: { product: true } } },
       },
-      _count: { select: { quotes: true, sales: true } },
+      _count: { select: { quotes: { where: bf }, sales: { where: bf } } },
     },
   });
 }

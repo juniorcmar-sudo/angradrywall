@@ -1,5 +1,7 @@
 "use client";
 
+import { BranchIdBadge } from "@/components/layout/branch-badge";
+import { quoteNumber } from "@/utils/quote-number";
 import Link from "next/link";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -43,6 +45,8 @@ interface Customer {
 interface Quote {
   id: string;
   number: number;
+  branchId: string;
+  branchSeq: number;
   installments: number | null;
   installmentValue: unknown;
 }
@@ -50,6 +54,7 @@ interface Quote {
 interface Sale {
   id: string;
   quoteId: string;
+  branchId: string;
   customerId: string;
   paymentMethod: string;
   subtotal: unknown;
@@ -101,6 +106,12 @@ export function SaleDetail({ sale }: SaleDetailProps) {
             <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold ${badge.bg} ${badge.text}`}>
               {payLabel}
             </span>
+            <BranchIdBadge branchId={sale.branchId} />
+            {sale.branchId !== sale.quote.branchId && (
+              <span className="text-xs text-muted-foreground">
+                Orçamento feito em outra filial — estoque desta filial
+              </span>
+            )}
             <span className="text-sm text-muted-foreground">
               {format(paidAt, "dd/MM/yyyy 'às' HH:mm", { locale: ptBR })}
             </span>
@@ -108,7 +119,7 @@ export function SaleDetail({ sale }: SaleDetailProps) {
           <Button variant="outline" size="sm" asChild>
             <Link href={`/orcamentos/${sale.quoteId}`}>
               <FileText className="w-3.5 h-3.5 mr-1.5" />
-              Ver Orçamento #{sale.quote.number}
+              Ver Orçamento {quoteNumber(sale.quote)}
             </Link>
           </Button>
         </div>

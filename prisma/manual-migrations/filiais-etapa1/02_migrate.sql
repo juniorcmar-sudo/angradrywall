@@ -36,7 +36,9 @@ INSERT INTO "branches" ("id","code","name","quote_prefix","next_quote_seq","acti
 VALUES ('branch-paraty','PARATY','Paraty','P',1,true,CURRENT_TIMESTAMP);
 
 -- 2) Colunas novas nas tabelas existentes (tudo existente vira Angra) ---------
-DROP INDEX "freight_zones_name_key";
+-- Em alguns bancos o nome único é uma CONSTRAINT (apagá-la remove o índice junto); em outros é só um índice.
+ALTER TABLE "freight_zones" DROP CONSTRAINT IF EXISTS "freight_zones_name_key";
+DROP INDEX IF EXISTS "freight_zones_name_key";
 
 ALTER TABLE "sessions" ADD COLUMN     "branch_id" TEXT;
 

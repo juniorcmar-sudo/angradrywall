@@ -1,5 +1,7 @@
 "use client";
 
+import { SaleBranchTag } from "@/components/layout/sale-branch-tag";
+import { quoteNumber } from "@/utils/quote-number";
 import { useState, useMemo } from "react";
 import {
   Table,
@@ -223,11 +225,12 @@ export function SalesTable({ sales }: SalesTableProps) {
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center gap-2 mb-0.5">
                     <span className="font-mono text-xs font-semibold text-muted-foreground">
-                      #{sale.quote.number}
+                      {quoteNumber(sale.quote)}
                     </span>
                     <span className="text-xs text-muted-foreground">
                       {PAYMENT_METHOD_LABELS[sale.paymentMethod]}
                     </span>
+                    <SaleBranchTag sale={sale} />
                   </div>
                   <p className="font-medium text-sm truncate">{sale.customer.name}</p>
                   <p className="text-xs text-muted-foreground mt-0.5">
@@ -277,9 +280,12 @@ export function SalesTable({ sales }: SalesTableProps) {
                   onClick={() => { window.location.href = `/vendas/${sale.id}`; }}
                 >
                   <TableCell>
-                    <span className="font-mono text-sm text-primary font-semibold">
-                      #{sale.quote.number}
-                    </span>
+                    <div className="flex flex-col items-start gap-1">
+                      <span className="font-mono text-sm text-primary font-semibold">
+                        {quoteNumber(sale.quote)}
+                      </span>
+                      <SaleBranchTag sale={sale} />
+                    </div>
                   </TableCell>
                   <TableCell className="font-medium">{sale.customer.name}</TableCell>
                   <TableCell className="text-muted-foreground text-sm hidden sm:table-cell">

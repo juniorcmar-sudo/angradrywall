@@ -38,7 +38,12 @@ const navItems = [
   { href: "/configuracoes",     label: "Configurações",     icon: Settings },
 ];
 
-export function Sidebar() {
+export interface BranchInfo {
+  code: "ANGRA" | "PARATY";
+  name: string;
+}
+
+export function Sidebar({ branch }: { branch?: BranchInfo }) {
   const pathname = usePathname();
   const router = useRouter();
   const [collapsed, setCollapsed] = useState(false);
@@ -121,6 +126,18 @@ export function Sidebar() {
 
       {/* Bottom */}
       <div className="border-t border-sidebar-border p-2 space-y-0.5">
+        {branch && (
+          <div
+            title={collapsed ? `Filial: ${branch.name}` : undefined}
+            className={cn(
+              "flex items-center gap-2 px-3 py-2 mb-1 rounded-lg text-xs font-semibold",
+              branch.code === "ANGRA" ? "bg-blue-500/15 text-blue-200" : "bg-amber-500/15 text-amber-200"
+            )}
+          >
+            <span className={cn("w-2 h-2 rounded-full flex-shrink-0", branch.code === "ANGRA" ? "bg-blue-400" : "bg-amber-400")} />
+            {!collapsed && <span className="truncate">Filial: {branch.name}</span>}
+          </div>
+        )}
         <button
           onClick={handleSignOut}
           title={collapsed ? "Sair" : undefined}

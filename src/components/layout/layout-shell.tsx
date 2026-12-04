@@ -1,17 +1,18 @@
 "use client";
 
 import { MobileNavProvider } from "./mobile-nav-context";
-import { Sidebar } from "./sidebar";
+import { Sidebar, type BranchInfo } from "./sidebar";
 import { BottomNav } from "./bottom-nav";
+import { BranchProvider, type BranchState } from "./branch-context";
 import { ReactNode } from "react";
 
-function ShellInner({ children }: { children: ReactNode }) {
+function ShellInner({ children, branch }: { children: ReactNode; branch?: BranchInfo }) {
   return (
     <div className="flex h-screen overflow-hidden bg-background">
 
       {/* ── Desktop sidebar — normal flow, nunca aparece no mobile ── */}
       <div className="hidden md:flex md:flex-shrink-0">
-        <Sidebar />
+        <Sidebar branch={branch} />
       </div>
 
       {/* ── Conteúdo principal ── */}
@@ -27,10 +28,20 @@ function ShellInner({ children }: { children: ReactNode }) {
   );
 }
 
-export function LayoutShell({ children }: { children: ReactNode }) {
+export function LayoutShell({
+  children,
+  branch,
+  state,
+}: {
+  children: ReactNode;
+  branch?: BranchInfo;
+  state: BranchState;
+}) {
   return (
-    <MobileNavProvider>
-      <ShellInner>{children}</ShellInner>
-    </MobileNavProvider>
+    <BranchProvider value={state}>
+      <MobileNavProvider>
+        <ShellInner branch={branch}>{children}</ShellInner>
+      </MobileNavProvider>
+    </BranchProvider>
   );
 }

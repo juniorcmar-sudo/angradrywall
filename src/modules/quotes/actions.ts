@@ -5,6 +5,10 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { addDays } from "date-fns";
 import type { Prisma } from "@prisma/client";
+import { branchFilter, getViewScope, requireSession } from "@/lib/session";
+import { BRANCH_ID, BRANCH_LABEL, allowedBranches, canAccessBranchId, codeFromBranchId, type BranchCode } from "@/lib/branches";
+import { InsufficientStockError, decrementStock } from "@/lib/stock";
+import { quoteNumber } from "@/utils/quote-number";
 import type { ActionResult, QuoteStatus } from "@/types";
 
 const quoteItemSchema = z.object({
@@ -20,6 +24,8 @@ const creditInstallmentSchema = z.object({
 });
 
 const quoteSchema = z.object({
+  /** Filial do orçamento (define preços, numeração e estoque da venda). Padrão: filial do login. */
+  branchCode: z.enum(["ANGRA", "PARATY"]).optional(),
   customerId: z.string().min(1, "Selecione um cliente"),
   paymentMethod: z.enum(["PIX", "CASH", "DEBIT", "CREDIT", "LINK_3X"]).optional().nullable(),
   installments: z.number().int().min(1).max(24).optional().nullable(),
@@ -42,7 +48,9 @@ export async function createQuote(
     return { success: false, error: parsed.error.issues[0].message };
   }
 
-  const { items, freightZoneId, creditInstallments, ...quoteData } = parsed.data;
+  const { items, freightZoneId, creditInstallments, branchCode: _bc, ...quoteData } = parsed.data;
+  void _bc;
+  const quoteDataWithBranch = { ...quoteData, branchCode: parsed.data.branchCode };
 
   const subtotal = items.reduce(
     (sum, item) => sum + item.finalPrice * item.quantity,
@@ -51,6 +59,19 @@ export async function createQuote(
 
   const finalTotal = subtotal + quoteData.freightValue - quoteData.discount;
 
+  const session = await requireSession();
+  const branchCode: BranchCode = quoteDataWithBranch.branchCode ?? session.branchCode;
+  if (!allowedBranches(session).includes(branchCode)) {
+    return { success: false, error: "Sem permissão para criar orçamento nesta filial" };
+  }
+  const branchId = BRANCH_ID[branchCode];
+  if (freightZoneId) {
+    const zone = await prisma.freightZone.findUnique({ where: { id: freightZoneId } });
+    if (!zone || zone.branchId !== branchId) {
+      return { success: false, error: "Zona de frete não pertence a esta filial" };
+    }
+  }
+
   try {
     const settings = await prisma.settings.findFirst();
     const expirationDays = settings?.quoteExpirationDays ?? 3;
@@ -58,6 +79,7 @@ export async function createQuote(
     const quote = await prisma.quote.create({
       data: {
         ...quoteData,
+        branchId,
         freightZoneId: freightZoneId || null,
         subtotal,
         finalTotal,
@@ -88,6 +110,7 @@ export async function createQuote(
         entityId: quote.id,
         action: "CRIADO",
         description: "Orçamento criado",
+        branchId,
       },
     });
 
@@ -98,13 +121,30 @@ export async function createQuote(
   }
 }
 
+const NO_ACCESS = { success: false as const, error: "Orçamento não encontrado" };
+
+/** Carrega o orçamento e confirma que a sessão pode acessar a filial dele. */
+async function accessibleQuote<T extends { branchId: string }>(
+  quote: T | null
+): Promise<T | null> {
+  if (!quote) return null;
+  const session = await requireSession();
+  return canAccessBranchId(session, quote.branchId) ? quote : null;
+}
+
+/** Resultado de pagamento: quando só a outra filial cobre, oferece mover a venda (com confirmação). */
+export type PaymentResult =
+  | ActionResult<void>
+  | { success: false; error: string; moveOffer: { branchCode: BranchCode; branchName: string } };
+
 export async function updateQuoteStatus(
   id: string,
-  status: QuoteStatus
-): Promise<ActionResult<void>> {
+  status: QuoteStatus,
+  options?: { moveSaleToOtherBranch?: boolean }
+): Promise<PaymentResult> {
   try {
-    const quote = await prisma.quote.findUnique({ where: { id } });
-    if (!quote) return { success: false, error: "Orçamento não encontrado" };
+    const quote = await accessibleQuote(await prisma.quote.findUnique({ where: { id } }));
+    if (!quote) return NO_ACCESS;
 
     const lockedStatuses: QuoteStatus[] = ["AWAITING_PAYMENT", "PAID", "CANCELLED"];
     if (lockedStatuses.includes(quote.status as QuoteStatus) && quote.status !== "AWAITING_PAYMENT") {
@@ -115,11 +155,12 @@ export async function updateQuoteStatus(
       return { success: false, error: "Defina a forma de pagamento antes de marcar como pago." };
     }
 
+    let saleBranchId: string | null = null;
     const updates: Record<string, unknown> = { status };
     if (status === "SENT") updates.sentAt = new Date();
     if (status === "PAID") {
       updates.paidAt = new Date();
-      await convertQuoteToSale(id);
+      saleBranchId = await convertQuoteToSale(id, options?.moveSaleToOtherBranch ?? false);
     }
     if (status === "CANCELLED") updates.cancelledAt = new Date();
 
@@ -137,7 +178,11 @@ export async function updateQuoteStatus(
         entityType: "QUOTE",
         entityId: id,
         action: status,
-        description: STATUS_DESCRIPTIONS[status] ?? status,
+        description:
+          status === "PAID" && saleBranchId && saleBranchId !== quote.branchId
+            ? `Pagamento confirmado — venda registrada em ${BRANCH_LABEL[codeFromBranchId(saleBranchId) ?? "ANGRA"]} (estoque da outra filial)`
+            : STATUS_DESCRIPTIONS[status] ?? status,
+        branchId: quote.branchId,
       },
     });
 
@@ -145,7 +190,17 @@ export async function updateQuoteStatus(
     revalidatePath(`/orcamentos/${id}`);
     revalidatePath("/dashboard");
     return { success: true, data: undefined };
-  } catch {
+  } catch (e) {
+    if (e instanceof InsufficientStockError) {
+      if (e.otherBranchCovers && e.otherBranchCode) {
+        return {
+          success: false,
+          error: e.message,
+          moveOffer: { branchCode: e.otherBranchCode, branchName: e.otherBranchCovers },
+        };
+      }
+      return { success: false, error: e.message };
+    }
     return { success: false, error: "Erro ao atualizar status" };
   }
 }
@@ -153,9 +208,10 @@ export async function updateQuoteStatus(
 type QuoteStockItem = { productId: string; quantity: number };
 
 /**
- * Baixa o estoque dos itens de um orçamento dentro de uma transação.
- * Quando o estoque é insuficiente, gera um PendingOrder com o saldo faltante
- * e zera o disponível.
+ * Baixa o estoque dos itens de um orçamento, na filial informada, dentro de uma transação.
+ * A baixa é atômica (nunca deixa o saldo negativo). Se QUALQUER item não tiver saldo,
+ * lança InsufficientStockError e a transação inteira é desfeita: a venda não fecha
+ * (sem pedido pendente automático e sem venda parcial).
  *
  * Usado por dois fluxos distintos:
  * - conversão em venda (pagamento confirmado) → EXIT_SALE
@@ -165,60 +221,53 @@ async function deductStockForQuote(
   tx: Prisma.TransactionClient,
   params: {
     items: QuoteStockItem[];
-    customerId: string;
-    quoteId: string;
+    branchId: string;
     movementType: "EXIT_SALE" | "EXIT_UNPAID";
     referenceId: string;
     notesLabel: string;
   }
 ) {
-  const { items, customerId, quoteId, movementType, referenceId, notesLabel } = params;
+  const { items, branchId, movementType, referenceId, notesLabel } = params;
+  const shortages: string[] = [];
 
   for (const item of items) {
-    const product = await tx.product.findUnique({ where: { id: item.productId } });
-    if (!product) continue;
+    const ok = await decrementStock(tx, item.productId, branchId, item.quantity);
+    if (!ok) {
+      const p = await tx.product.findUnique({ where: { id: item.productId }, select: { name: true } });
+      shortages.push(p?.name ?? item.productId);
+      continue;
+    }
+    await tx.stockMovement.create({
+      data: {
+        productId: item.productId,
+        type: movementType,
+        quantity: item.quantity,
+        notes: notesLabel,
+        referenceId,
+        branchId,
+      },
+    });
+  }
 
-    if (product.stock >= item.quantity) {
-      await tx.product.update({
-        where: { id: item.productId },
-        data: { stock: { decrement: item.quantity } },
+  if (shortages.length) {
+    const branch = await tx.branch.findUnique({ where: { id: branchId } });
+    // A outra filial cobre tudo? Então a venda pode ser registrada lá (com confirmação do usuário).
+    const other = await tx.branch.findFirst({ where: { id: { not: branchId }, active: true } });
+    let otherCovers: string | undefined;
+    let otherCode: BranchCode | undefined;
+    if (other) {
+      const rows = await tx.productStock.findMany({
+        where: { branchId: other.id, productId: { in: items.map((i) => i.productId) } },
       });
-      await tx.stockMovement.create({
-        data: {
-          productId: item.productId,
-          type: movementType,
-          quantity: item.quantity,
-          notes: notesLabel,
-          referenceId,
-        },
-      });
-    } else {
-      // Estoque insuficiente → pendência com o saldo faltante
-      await tx.pendingOrder.create({
-        data: {
-          customerId,
-          productId: item.productId,
-          quoteId,
-          quantity: item.quantity - product.stock,
-          fulfilled: product.stock,
-        },
-      });
-      if (product.stock > 0) {
-        await tx.product.update({
-          where: { id: item.productId },
-          data: { stock: 0 },
-        });
-        await tx.stockMovement.create({
-          data: {
-            productId: item.productId,
-            type: movementType,
-            quantity: product.stock,
-            notes: `${notesLabel} (parcial)`,
-            referenceId,
-          },
-        });
+      const covers = items.every(
+        (i) => (rows.find((r) => r.productId === i.productId)?.stock ?? 0) >= i.quantity
+      );
+      if (covers) {
+        otherCovers = other.name;
+        otherCode = codeFromBranchId(other.id) ?? undefined;
       }
     }
+    throw new InsufficientStockError(branch?.name ?? "a filial", shortages, otherCovers, otherCode);
   }
 }
 
@@ -232,11 +281,13 @@ export async function releaseQuoteStock(
   notes?: string
 ): Promise<ActionResult<void>> {
   try {
-    const quote = await prisma.quote.findUnique({
-      where: { id },
-      include: { items: true },
-    });
-    if (!quote) return { success: false, error: "Orçamento não encontrado" };
+    const quote = await accessibleQuote(
+      await prisma.quote.findUnique({
+        where: { id },
+        include: { items: true, branch: true },
+      })
+    );
+    if (!quote) return NO_ACCESS;
 
     if (quote.stockReleasedAt) {
       return { success: false, error: "O estoque deste orçamento já foi baixado" };
@@ -248,7 +299,7 @@ export async function releaseQuoteStock(
       };
     }
 
-    const label = `Baixa sem pagamento — Orçamento #${String(quote.number).padStart(4, "0")}`;
+    const label = `Baixa sem pagamento — Orçamento ${quoteNumber(quote)}`;
 
     const claimed = await prisma.$transaction(async (tx) => {
       // Trava atômica: só o primeiro clique consegue marcar o orçamento.
@@ -260,8 +311,7 @@ export async function releaseQuoteStock(
 
       await deductStockForQuote(tx, {
         items: quote.items.map((i) => ({ productId: i.productId, quantity: i.quantity })),
-        customerId: quote.customerId,
-        quoteId: quote.id,
+        branchId: quote.branchId,
         movementType: "EXIT_UNPAID",
         referenceId: quote.id,
         notesLabel: label,
@@ -275,6 +325,7 @@ export async function releaseQuoteStock(
           description: notes?.trim()
             ? `Estoque baixado sem pagamento — ${notes.trim()}`
             : "Estoque baixado sem pagamento",
+          branchId: quote.branchId,
         },
       });
 
@@ -292,29 +343,44 @@ export async function releaseQuoteStock(
     revalidatePath("/produtos");
     revalidatePath("/dashboard");
     return { success: true, data: undefined };
-  } catch {
+  } catch (e) {
+    if (e instanceof InsufficientStockError) return { success: false, error: e.message };
     return { success: false, error: "Erro ao dar baixa no estoque" };
   }
 }
 
-async function convertQuoteToSale(quoteId: string) {
+/**
+ * Registra a venda do orçamento e baixa o estoque. Devolve a filial em que a venda ficou.
+ * `moveToOtherBranch`: o usuário confirmou vender pelo estoque da OUTRA filial (a venda e a
+ * baixa ficam lá; o orçamento mantém número, preços e filial). Se o estoque já foi baixado
+ * antecipadamente, a venda fica sempre na filial do orçamento.
+ */
+async function convertQuoteToSale(quoteId: string, moveToOtherBranch = false): Promise<string | null> {
   const quote = await prisma.quote.findUnique({
     where: { id: quoteId },
     include: { items: true },
   });
-  if (!quote) return;
+  if (!quote) return null;
 
   const existingSale = await prisma.sale.findUnique({ where: { quoteId } });
-  if (existingSale) return;
+  if (existingSale) return existingSale.branchId;
 
   // Estoque já baixado antecipadamente → registra a venda sem tocar no estoque
   const stockAlreadyReleased = Boolean(quote.stockReleasedAt);
+
+  let saleBranchId = quote.branchId;
+  if (moveToOtherBranch && !stockAlreadyReleased) {
+    const code = codeFromBranchId(quote.branchId);
+    if (!code) throw new Error("Filial inválida");
+    saleBranchId = BRANCH_ID[code === "ANGRA" ? "PARATY" : "ANGRA"];
+  }
 
   await prisma.$transaction(async (tx) => {
     const sale = await tx.sale.create({
       data: {
         quoteId,
         customerId: quote.customerId,
+        branchId: saleBranchId,
         paymentMethod: quote.paymentMethod ?? "PIX",
         subtotal: quote.subtotal,
         freight: quote.freightValue,
@@ -335,19 +401,22 @@ async function convertQuoteToSale(quoteId: string) {
 
     await deductStockForQuote(tx, {
       items: quote.items.map((i) => ({ productId: i.productId, quantity: i.quantity })),
-      customerId: quote.customerId,
-      quoteId: quote.id,
+      branchId: saleBranchId,
       movementType: "EXIT_SALE",
       referenceId: sale.id,
-      notesLabel: `Venda #${sale.id}`,
+      notesLabel:
+        saleBranchId === quote.branchId
+          ? `Venda — Orçamento ${quoteNumber(quote)}`
+          : `Venda — Orçamento ${quoteNumber(quote)} (feito em ${BRANCH_LABEL[codeFromBranchId(quote.branchId) ?? "ANGRA"]})`,
     });
   });
+  return saleBranchId;
 }
 
 export async function deleteQuote(id: string): Promise<ActionResult<void>> {
   try {
-    const quote = await prisma.quote.findUnique({ where: { id } });
-    if (!quote) return { success: false, error: "Orçamento não encontrado" };
+    const quote = await accessibleQuote(await prisma.quote.findUnique({ where: { id } }));
+    if (!quote) return NO_ACCESS;
     if (!["DRAFT", "CANCELLED"].includes(quote.status)) {
       return { success: false, error: "Apenas rascunhos ou cancelados podem ser excluídos" };
     }
@@ -369,13 +438,21 @@ export async function updateQuote(
     return { success: false, error: parsed.error.issues[0].message };
   }
 
-  const existing = await prisma.quote.findUnique({ where: { id } });
-  if (!existing) return { success: false, error: "Orçamento não encontrado" };
+  const existing = await accessibleQuote(await prisma.quote.findUnique({ where: { id } }));
+  if (!existing) return NO_ACCESS;
   if (!["DRAFT", "SENT"].includes(existing.status)) {
     return { success: false, error: "Apenas rascunhos ou enviados podem ser editados" };
   }
 
-  const { items, freightZoneId, creditInstallments, ...quoteData } = parsed.data;
+  // A filial do orçamento não muda na edição (número e preços ficam como estão).
+  const { items, freightZoneId, creditInstallments, branchCode: _bc, ...quoteData } = parsed.data;
+  void _bc;
+  if (freightZoneId) {
+    const zone = await prisma.freightZone.findUnique({ where: { id: freightZoneId } });
+    if (!zone || zone.branchId !== existing.branchId) {
+      return { success: false, error: "Zona de frete não pertence à filial do orçamento" };
+    }
+  }
   const subtotal = items.reduce((sum, item) => sum + item.finalPrice * item.quantity, 0);
   const finalTotal = subtotal + quoteData.freightValue - quoteData.discount;
 
@@ -425,11 +502,13 @@ export async function updateQuotePaymentMethod(
   installmentValue?: number | null
 ): Promise<ActionResult<void>> {
   try {
-    const quote = await prisma.quote.findUnique({
-      where: { id },
-      include: { items: true },
-    });
-    if (!quote) return { success: false, error: "Orçamento não encontrado" };
+    const quote = await accessibleQuote(
+      await prisma.quote.findUnique({
+        where: { id },
+        include: { items: true },
+      })
+    );
+    if (!quote) return NO_ACCESS;
 
     const settings = await prisma.settings.findFirst();
     const debitFeePercent = Number(settings?.debitFeePercent?.toString() ?? "1.99");
@@ -490,11 +569,13 @@ export async function updateQuotePaymentMethod(
 
 export async function duplicateQuote(id: string): Promise<ActionResult<{ id: string }>> {
   try {
-    const original = await prisma.quote.findUnique({
-      where: { id },
-      include: { items: true, creditInstallments: true },
-    });
-    if (!original) return { success: false, error: "Orçamento não encontrado" };
+    const original = await accessibleQuote(
+      await prisma.quote.findUnique({
+        where: { id },
+        include: { items: true, creditInstallments: true },
+      })
+    );
+    if (!original) return NO_ACCESS;
 
     const settings = await prisma.settings.findFirst();
     const expirationDays = settings?.quoteExpirationDays ?? 3;
@@ -502,6 +583,7 @@ export async function duplicateQuote(id: string): Promise<ActionResult<{ id: str
     const copy = await prisma.quote.create({
       data: {
         customerId: original.customerId,
+        branchId: original.branchId,
         status: "DRAFT",
         paymentMethod: original.paymentMethod,
         installments: original.installments,
@@ -539,7 +621,8 @@ export async function duplicateQuote(id: string): Promise<ActionResult<{ id: str
         entityType: "QUOTE",
         entityId: copy.id,
         action: "CRIADO",
-        description: `Duplicado do orçamento #${String(original.number).padStart(4, "0")}`,
+        description: `Duplicado do orçamento ${quoteNumber(original)}`,
+        branchId: original.branchId,
       },
     });
 
@@ -551,8 +634,9 @@ export async function duplicateQuote(id: string): Promise<ActionResult<{ id: str
 }
 
 export async function getQuotes(status?: string) {
+  const scope = await getViewScope();
   return prisma.quote.findMany({
-    where: status ? { status: status as QuoteStatus } : {},
+    where: { ...branchFilter(scope), ...(status ? { status: status as QuoteStatus } : {}) },
     include: {
       customer: true,
       freightZone: true,
@@ -567,8 +651,10 @@ export async function getQuotes(status?: string) {
  * mas que ainda não foram pagos.
  */
 export async function getReceivableQuotes() {
+  const scope = await getViewScope();
   return prisma.quote.findMany({
     where: {
+      ...branchFilter(scope),
       stockReleasedAt: { not: null },
       status: { notIn: ["PAID", "CANCELLED"] },
     },
@@ -581,18 +667,33 @@ export async function getReceivableQuotes() {
 }
 
 export async function getQuoteById(id: string) {
-  return prisma.quote.findUnique({
+  const quote = await accessibleQuote(await prisma.quote.findUnique({
     where: { id },
     include: {
       customer: true,
       freightZone: true,
-      items: { include: { product: { include: { category: true } } } },
+      branch: true,
+      items: { include: { product: { include: { category: true, productStocks: true } } } },
       creditInstallments: { orderBy: { sortOrder: "asc" } },
     },
-  });
+  }));
+  if (!quote) return null;
+  // `product.stock` passa a ser o saldo da filial do orçamento.
+  return {
+    ...quote,
+    items: quote.items.map((item) => ({
+      ...item,
+      product: {
+        ...item.product,
+        stock: item.product.productStocks.find((s) => s.branchId === quote.branchId)?.stock ?? 0,
+      },
+    })),
+  };
 }
 
 export async function getQuoteTimeline(quoteId: string) {
+  const q = await accessibleQuote(await prisma.quote.findUnique({ where: { id: quoteId }, select: { branchId: true } }));
+  if (!q) return [];
   return prisma.timelineEvent.findMany({
     where: { entityType: "QUOTE", entityId: quoteId },
     orderBy: { createdAt: "asc" },

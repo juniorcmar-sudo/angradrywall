@@ -19,8 +19,12 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { AlertTriangle, Plus, Search, TrendingUp, TrendingDown, Wrench } from "lucide-react";
+import { AlertTriangle, ArrowRightLeft, Plus, Search, TrendingUp, TrendingDown, Wrench } from "lucide-react";
 import { StockMovementForm } from "./stock-movement-form";
+import { TransferForm } from "./transfer-form";
+import { BranchBadge } from "@/components/layout/branch-badge";
+import { useBranch } from "@/components/layout/branch-context";
+import { BRANCH_CODES, BRANCH_ID, allowedBranches, type BranchCode } from "@/lib/branches";
 import { format } from "date-fns";
 import { ptBR } from "date-fns/locale";
 import type { Product, StockMovement } from "@/types";
@@ -37,6 +41,8 @@ const MOVEMENT_LABELS: Record<string, { label: string; direction: MovementDirect
   EXIT_LOSS:      { label: "Saída por Perda",          direction: "out" },
   EXIT_DAMAGE:    { label: "Saída por Avaria",         direction: "out" },
   EXIT_BREAK:     { label: "Saída por Quebra",         direction: "out" },
+  TRANSFER_OUT:   { label: "Transferência (saída)",    direction: "out" },
+  TRANSFER_IN:    { label: "Transferência (entrada)",  direction: "in" },
   ADJUSTMENT:     { label: "Ajuste",                   direction: "adj" },
 };
 
@@ -45,19 +51,26 @@ function getMovementColor(type: string): string {
   if (type === "EXIT_SALE") return "text-blue-600";
   if (type === "EXIT_UNPAID") return "text-orange-600";
   if (type === "ADJUSTMENT") return "text-amber-600";
+  if (type.startsWith("TRANSFER_")) return "text-violet-600";
   if (["EXIT_LOSS", "EXIT_DAMAGE", "EXIT_BREAK"].includes(type)) return "text-red-600";
   if (type.startsWith("ENTRY_")) return "text-emerald-600";
   return "text-muted-foreground";
 }
 
+type BranchStock = { branchId: string; stock: number; minimumStock: number };
+
 interface StockOverviewProps {
-  products: (Product & { category: { name: string } | null })[];
-  movements: (StockMovement & { product: Product })[];
+  products: (Product & { category: { name: string } | null; branchStocks: BranchStock[] })[];
+  movements: (StockMovement & { product: Product; branch: { code: string } })[];
   lowStock: Product[];
 }
 
 export function StockOverview({ products, movements, lowStock }: StockOverviewProps) {
+  const { view, branchCode } = useBranch();
+  const isAll = view === "ALL";
+  const myBranches = allowedBranches({ branchCode });
   const [search, setSearch] = useState("");
+  const [transferOpen, setTransferOpen] = useState(false);
   const [movementOpen, setMovementOpen] = useState(false);
   const [selectedProductId, setSelectedProductId] = useState<string | undefined>();
 
@@ -116,6 +129,10 @@ export function StockOverview({ products, movements, lowStock }: StockOverviewPr
               <Plus className="w-4 h-4 mr-2" />
               Registrar Entrada/Saída
             </Button>
+            <Button variant="outline" onClick={() => setTransferOpen(true)}>
+              <ArrowRightLeft className="w-4 h-4 mr-2" />
+              Transferir
+            </Button>
           </div>
 
           <Card className="overflow-x-auto">
@@ -125,8 +142,19 @@ export function StockOverview({ products, movements, lowStock }: StockOverviewPr
                   <TableHead className="hidden sm:table-cell">Código</TableHead>
                   <TableHead>Produto</TableHead>
                   <TableHead className="hidden sm:table-cell">Categoria</TableHead>
-                  <TableHead className="text-center">Estoque Atual</TableHead>
-                  <TableHead className="text-center hidden sm:table-cell">Mínimo</TableHead>
+                  {isAll ? (
+                    <>
+                      {BRANCH_CODES.map((b) => (
+                        <TableHead key={b} className="text-center"><BranchBadge branch={b} /></TableHead>
+                      ))}
+                      <TableHead className="text-center">Total</TableHead>
+                    </>
+                  ) : (
+                    <>
+                      <TableHead className="text-center">Estoque Atual</TableHead>
+                      <TableHead className="text-center hidden sm:table-cell">Mínimo</TableHead>
+                    </>
+                  )}
                   <TableHead className="text-center">Status</TableHead>
                   <TableHead className="w-28"></TableHead>
                 </TableRow>
@@ -143,14 +171,33 @@ export function StockOverview({ products, movements, lowStock }: StockOverviewPr
                       <TableCell className="text-muted-foreground hidden sm:table-cell">
                         {product.category?.name ?? "—"}
                       </TableCell>
-                      <TableCell className="text-center">
-                        <span className={isLow ? "text-red-600 font-semibold" : "font-semibold"}>
-                          {product.stock}
-                        </span>
-                      </TableCell>
-                      <TableCell className="text-center text-muted-foreground hidden sm:table-cell">
-                        {product.minimumStock}
-                      </TableCell>
+                      {isAll ? (
+                        <>
+                          {BRANCH_CODES.map((b) => {
+                            const row = product.branchStocks.find((s) => s.branchId === BRANCH_ID[b]);
+                            const st = row?.stock ?? 0;
+                            const low = (row?.minimumStock ?? 0) > 0 && st <= (row?.minimumStock ?? 0);
+                            return (
+                              <TableCell key={b} className="text-center">
+                                <span className={low ? "text-red-600 font-semibold" : "font-semibold"}>{st}</span>
+                                <span className="text-xs text-muted-foreground"> / mín {row?.minimumStock ?? 0}</span>
+                              </TableCell>
+                            );
+                          })}
+                          <TableCell className="text-center font-semibold">{product.stock}</TableCell>
+                        </>
+                      ) : (
+                        <>
+                          <TableCell className="text-center">
+                            <span className={isLow ? "text-red-600 font-semibold" : "font-semibold"}>
+                              {product.stock}
+                            </span>
+                          </TableCell>
+                          <TableCell className="text-center text-muted-foreground hidden sm:table-cell">
+                            {product.minimumStock}
+                          </TableCell>
+                        </>
+                      )}
                       <TableCell className="text-center">
                         {isLow ? (
                           <Badge variant="destructive">Crítico</Badge>
@@ -183,6 +230,7 @@ export function StockOverview({ products, movements, lowStock }: StockOverviewPr
               <TableHeader>
                 <TableRow>
                   <TableHead>Data</TableHead>
+                  {isAll && <TableHead>Filial</TableHead>}
                   <TableHead>Produto</TableHead>
                   <TableHead>Tipo</TableHead>
                   <TableHead className="text-center">Quantidade</TableHead>
@@ -192,7 +240,7 @@ export function StockOverview({ products, movements, lowStock }: StockOverviewPr
               <TableBody>
                 {movements.length === 0 ? (
                   <TableRow>
-                    <TableCell colSpan={5} className="text-center text-muted-foreground py-6">
+                    <TableCell colSpan={isAll ? 6 : 5} className="text-center text-muted-foreground py-6">
                       Nenhuma movimentação registrada
                     </TableCell>
                   </TableRow>
@@ -208,12 +256,17 @@ export function StockOverview({ products, movements, lowStock }: StockOverviewPr
                       ? "bg-emerald-50"
                       : mv.type === "EXIT_UNPAID"
                       ? "bg-orange-50"
+                      : mv.type.startsWith("TRANSFER_")
+                      ? "bg-violet-50"
                       : "bg-red-50";
                     return (
                       <TableRow key={mv.id} className={rowBg}>
                         <TableCell className="text-sm text-muted-foreground whitespace-nowrap">
                           {format(new Date(mv.createdAt), "dd/MM/yy HH:mm", { locale: ptBR })}
                         </TableCell>
+                        {isAll && (
+                          <TableCell><BranchBadge branch={mv.branch.code as BranchCode} /></TableCell>
+                        )}
                         <TableCell className="font-medium text-sm">{mv.product.name}</TableCell>
                         <TableCell>
                           <span className={`text-sm font-medium ${color}`}>
@@ -254,7 +307,23 @@ export function StockOverview({ products, movements, lowStock }: StockOverviewPr
           <StockMovementForm
             products={products}
             defaultProductId={selectedProductId}
+            branches={myBranches}
+            defaultBranch={isAll ? null : (view as BranchCode)}
             onSuccess={() => setMovementOpen(false)}
+          />
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={transferOpen} onOpenChange={setTransferOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Transferir entre filiais</DialogTitle>
+          </DialogHeader>
+          <TransferForm
+            products={products}
+            allowedFrom={myBranches}
+            defaultFrom={isAll ? undefined : (view as BranchCode)}
+            onSuccess={() => setTransferOpen(false)}
           />
         </DialogContent>
       </Dialog>
