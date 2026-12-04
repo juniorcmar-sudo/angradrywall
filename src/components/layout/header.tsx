@@ -3,6 +3,7 @@
 import { GlobalSearch } from "@/modules/search/global-search";
 import { ViewSwitcher, VIEW_BAR } from "./view-switcher";
 import { useBranch } from "./branch-context";
+import { ThemeToggle } from "@/components/theme/theme-toggle";
 
 interface HeaderProps {
   title: string;
@@ -33,6 +34,7 @@ export function Header({ title, description, children }: HeaderProps) {
         <GlobalSearch />
         {children}
         <ViewSwitcher />
+        <ThemeToggle />
       </div>
       {/* Faixa de cor: azul = Angra, dourado = Paraty, degradê = Ambas */}
       <div className={`absolute inset-x-0 bottom-0 h-[3px] ${VIEW_BAR[view]}`} />

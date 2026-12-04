@@ -40,7 +40,7 @@
 
 ## Tema visual
 
-- **Sempre light mode** — sem classe `.dark` no HTML
+- Light por padrão; tema escuro opcional (botão no header/login, classe `.dark` no `<html>`, salvo em localStorage `erp_theme`). Impressão/cupom/PDF sempre claros
 - Sidebar: navy `hsl(220 60% 12%)`
 - Primary/gold: `hsl(38 96% 47%)`
 - Background: `hsl(0 0% 97%)` (off-white)

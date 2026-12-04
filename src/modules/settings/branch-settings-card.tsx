@@ -53,6 +53,7 @@ export function BranchSettingsCard({ data }: { data: BranchSettingsData }) {
             <Input value={address} onChange={(e) => setAddress(e.target.value)} placeholder="Rua, número, bairro, cidade" />
             <p className="text-xs text-muted-foreground">Aparece em “Retirada” nos orçamentos e no PDF desta filial.</p>
           </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div className="space-y-2">
             <Label>Telefone</Label>
             <Input value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="(22) 99999-9999" />
@@ -68,7 +69,8 @@ export function BranchSettingsCard({ data }: { data: BranchSettingsData }) {
               onChange={(e) => setGoal(e.target.value)}
               placeholder="Ex: 50000"
             />
-            <p className="text-xs text-muted-foreground">Progresso do mês no Dashboard desta filial. Em branco = oculto.</p>
+            <p className="text-xs text-muted-foreground">Progresso do mês no Dashboard. Em branco = oculto.</p>
+          </div>
           </div>
           <Button type="submit" disabled={saving}>
             {saving && <Loader2 className="w-4 h-4 mr-2 animate-spin" />}

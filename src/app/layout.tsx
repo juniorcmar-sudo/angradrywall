@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
-import { Toaster } from "sonner";
+import { AppToaster } from "@/components/theme/app-toaster";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -30,9 +30,18 @@ export default function RootLayout({
       className={`${geistSans.variable} ${geistMono.variable} antialiased`}
       suppressHydrationWarning
     >
+      <head>
+        {/* Aplica o tema salvo antes da primeira pintura (evita piscar de claro para escuro). */}
+        <script
+          dangerouslySetInnerHTML={{
+            __html:
+              "try{if(localStorage.getItem('erp_theme')==='dark')document.documentElement.classList.add('dark')}catch(e){}",
+          }}
+        />
+      </head>
       <body className="min-h-screen bg-background text-foreground">
         {children}
-        <Toaster position="top-right" richColors />
+        <AppToaster />
       </body>
     </html>
   );

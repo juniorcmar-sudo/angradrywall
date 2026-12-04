@@ -10,6 +10,7 @@ import { ArrowLeft, Loader2, MapPin } from "lucide-react";
 import { toast } from "sonner";
 import Image from "next/image";
 import { cn } from "@/utils/cn";
+import { ThemeToggle } from "@/components/theme/theme-toggle";
 
 type Branch = "ANGRA" | "PARATY";
 
@@ -70,9 +71,11 @@ export default function LoginPage() {
   }
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-background px-4">
+    <div className="min-h-screen flex items-center justify-center bg-background px-4 relative">
+      <ThemeToggle className="absolute top-4 right-4" />
       <div className="w-full max-w-sm">
         <div className="flex justify-center mb-8">
+          <div className="rounded-2xl bg-white px-5 py-3 shadow-sm">
           <Image
             src="/logo.png"
             alt="Angra Drywall"
@@ -81,6 +84,7 @@ export default function LoginPage() {
             className="object-contain"
             priority
           />
+          </div>
         </div>
 
         <Card>
