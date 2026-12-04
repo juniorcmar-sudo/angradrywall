@@ -26,7 +26,11 @@ export default function LoginPage() {
     });
 
     if (!res.ok) {
-      toast.error("Senha incorreta");
+      toast.error(
+        res.status === 429
+          ? "Muitas tentativas. Aguarde alguns minutos e tente de novo."
+          : "Senha incorreta"
+      );
       setLoading(false);
       return;
     }
