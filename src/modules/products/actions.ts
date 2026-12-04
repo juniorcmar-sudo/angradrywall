@@ -4,8 +4,8 @@ import { prisma } from "@/lib/prisma";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import type { ActionResult } from "@/types";
-import { getViewScope } from "@/lib/session";
-import { BRANCH_ID, BRANCH_CODES } from "@/lib/branches";
+import { getViewScope, requireSession } from "@/lib/session";
+import { BRANCH_ID, BRANCH_CODES, allowedBranches, type BranchCode } from "@/lib/branches";
 import { withScopedStock } from "@/lib/stock";
 
 const productSchema = z.object({
@@ -15,8 +15,13 @@ const productSchema = z.object({
   description: z.string().optional(),
   categoryId: z.string().optional(),
   minimumStock: z.coerce.number().min(0).default(0),
-  basePriceCommon: z.coerce.number().min(0, "Preço deve ser positivo"),
-  basePriceDrywall: z.coerce.number().min(0, "Preço deve ser positivo"),
+  /** Preços por filial. Cada filial tem preço comum e gesseiro próprios. */
+  prices: z
+    .object({
+      ANGRA: z.object({ common: z.number().min(0, "Preço deve ser positivo"), drywall: z.number().min(0, "Preço deve ser positivo") }).optional(),
+      PARATY: z.object({ common: z.number().min(0, "Preço deve ser positivo"), drywall: z.number().min(0, "Preço deve ser positivo") }).optional(),
+    })
+    .refine((p) => p.ANGRA || p.PARATY, "Informe os preços"),
   tagIds: z.array(z.string()).optional(),
 });
 
@@ -40,8 +45,15 @@ async function generateInternalCode(categoryId?: string | null): Promise<string>
   return `${prefix}-${String(next).padStart(3, "0")}`;
 }
 
-/** Linhas por filial de um produto novo: estoque zerado e preços iguais (Paraty ajusta depois). */
-function branchRowsFor(p: { minimumStock: number; basePriceCommon: number; basePriceDrywall: number }) {
+type PriceMap = z.infer<typeof productSchema>["prices"];
+
+/** Preço de uma filial; sem preço informado, usa o da outra (produto novo criado por uma filial só). */
+function priceFor(prices: PriceMap, code: BranchCode) {
+  return prices[code] ?? prices[code === "ANGRA" ? "PARATY" : "ANGRA"]!;
+}
+
+/** Linhas por filial de um produto novo: estoque zerado e preços de cada filial. */
+function branchRowsFor(p: { minimumStock: number; prices: PriceMap }) {
   return {
     productStocks: {
       create: BRANCH_CODES.map((c) => ({ branchId: BRANCH_ID[c], stock: 0, minimumStock: p.minimumStock })),
@@ -49,11 +61,17 @@ function branchRowsFor(p: { minimumStock: number; basePriceCommon: number; baseP
     productPrices: {
       create: BRANCH_CODES.map((c) => ({
         branchId: BRANCH_ID[c],
-        priceCommon: p.basePriceCommon,
-        priceDrywall: p.basePriceDrywall,
+        priceCommon: priceFor(p.prices, c).common,
+        priceDrywall: priceFor(p.prices, c).drywall,
       })),
     },
   };
+}
+
+/** Colunas legadas de preço do produto (congeladas): espelham o preço de Angra. */
+function legacyPrices(prices: PriceMap) {
+  const a = priceFor(prices, "ANGRA");
+  return { basePriceCommon: a.common, basePriceDrywall: a.drywall };
 }
 
 export async function createProduct(
@@ -64,13 +82,22 @@ export async function createProduct(
     return { success: false, error: parsed.error.issues[0].message };
   }
 
-  const { tagIds, internalCode: rawCode, ...productData } = parsed.data;
+  const { tagIds, internalCode: rawCode, prices, ...rest } = parsed.data;
+  const productData = { ...rest, prices };
+  const session = await requireSession();
+  // Só aceita preços de filiais que a sessão pode editar.
+  for (const c of BRANCH_CODES) {
+    if (prices[c] && !allowedBranches(session).includes(c)) {
+      return { success: false, error: "Sem permissão para definir preços desta filial" };
+    }
+  }
   const internalCode = rawCode?.trim() || await generateInternalCode(productData.categoryId);
 
   try {
     const product = await prisma.product.create({
       data: {
-        ...productData,
+        ...rest,
+        ...legacyPrices(prices),
         ...branchRowsFor(productData),
         internalCode,
         categoryId: productData.categoryId || null,
@@ -88,7 +115,8 @@ export async function createProduct(
         const retryCode = await generateInternalCode(productData.categoryId);
         const product = await prisma.product.create({
           data: {
-            ...productData,
+            ...rest,
+            ...legacyPrices(prices),
             ...branchRowsFor(productData),
             internalCode: retryCode,
             categoryId: productData.categoryId || null,
@@ -116,8 +144,13 @@ export async function updateProduct(
     return { success: false, error: parsed.error.issues[0].message };
   }
 
-  const { tagIds, ...productData } = parsed.data;
+  const { tagIds, prices, ...productData } = parsed.data;
   const scope = await getViewScope();
+  const session = await requireSession();
+  const editable = BRANCH_CODES.filter((c) => prices[c] && allowedBranches(session).includes(c));
+  if (BRANCH_CODES.some((c) => prices[c] && !allowedBranches(session).includes(c))) {
+    return { success: false, error: "Sem permissão para definir preços desta filial" };
+  }
 
   try {
     await prisma.$transaction([
@@ -126,22 +159,26 @@ export async function updateProduct(
         where: { productId: id, branchId: { in: scope.branchIds } },
         data: { minimumStock: productData.minimumStock },
       }),
-      // Preços: por enquanto o formulário edita os preços de Angra (preço por filial vem na etapa 4).
-      prisma.productPrice.upsert({
-        where: { productId_branchId: { productId: id, branchId: BRANCH_ID.ANGRA } },
-        update: { priceCommon: productData.basePriceCommon, priceDrywall: productData.basePriceDrywall },
-        create: {
-          productId: id,
-          branchId: BRANCH_ID.ANGRA,
-          priceCommon: productData.basePriceCommon,
-          priceDrywall: productData.basePriceDrywall,
-        },
-      }),
+      // Preços por filial (só as filiais que a sessão pode editar).
+      ...editable.map((c) =>
+        prisma.productPrice.upsert({
+          where: { productId_branchId: { productId: id, branchId: BRANCH_ID[c] } },
+          update: { priceCommon: prices[c]!.common, priceDrywall: prices[c]!.drywall },
+          create: {
+            productId: id,
+            branchId: BRANCH_ID[c],
+            priceCommon: prices[c]!.common,
+            priceDrywall: prices[c]!.drywall,
+          },
+        })
+      ),
       prisma.productTag.deleteMany({ where: { productId: id } }),
       prisma.product.update({
         where: { id },
         data: {
           ...productData,
+          // Colunas legadas só acompanham o preço de Angra quando ele foi editado.
+          ...(prices.ANGRA && editable.includes("ANGRA") ? legacyPrices(prices) : {}),
           categoryId: productData.categoryId || null,
           productTags: tagIds?.length
             ? { create: tagIds.map((tagId) => ({ tagId })) }
@@ -179,8 +216,16 @@ export async function toggleProductActive(id: string, active: boolean): Promise<
   }
 }
 
-export async function getProducts(search?: string, categoryId?: string, showInactive = false) {
-  const scope = await getViewScope();
+export async function getProducts(
+  search?: string,
+  categoryId?: string,
+  showInactive = false,
+  /** Orçamento: traz estoque/preço de todas as filiais permitidas (a filial é escolhida na tela). */
+  allAllowedBranches = false
+) {
+  const viewScope = await getViewScope();
+  const allowedIds = allowedBranches(await requireSession()).map((c) => BRANCH_ID[c]);
+  const scope = allAllowedBranches ? { ...viewScope, branchIds: allowedIds } : viewScope;
   const products = await prisma.product.findMany({
     where: {
       deleted: false,
@@ -200,11 +245,22 @@ export async function getProducts(search?: string, categoryId?: string, showInac
       category: true,
       productTags: { include: { tag: true } },
       productStocks: { where: { branchId: { in: scope.branchIds } } },
+      productPrices: { where: { branchId: { in: allowedIds } } },
     },
     orderBy: [{ active: "desc" }, { name: "asc" }],
   });
   // `stock` / `minimumStock` passam a refletir a visão atual (uma filial ou a soma das duas).
-  return withScopedStock(products);
+  // `basePriceCommon/Drywall` = preço da filial da visão (em "Ambas": Angra); `branchPrices` traz todos.
+  const primaryId = scope.branchIds[0];
+  return withScopedStock(products).map((p) => {
+    const pr = p.productPrices.find((x) => x.branchId === primaryId);
+    return {
+      ...p,
+      basePriceCommon: pr?.priceCommon ?? p.basePriceCommon,
+      basePriceDrywall: pr?.priceDrywall ?? p.basePriceDrywall,
+      branchPrices: p.productPrices,
+    };
+  });
 }
 
 export async function getCategories() {

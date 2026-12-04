@@ -1,5 +1,6 @@
 "use client";
 
+import { ScopedBranchBadge } from "@/components/layout/scoped-branch-badge";
 import {
   Table,
   TableBody,
@@ -29,7 +30,8 @@ export function PendingOrdersTable({ orders }: PendingOrdersTableProps) {
   // Group by product
   const grouped = orders.reduce<Record<string, { product: Product; orders: OrderWithDetails[] }>>(
     (acc, order) => {
-      const key = order.productId;
+      // Produto + filial: o estoque atual que aparece no cabeçalho é o da filial do pedido.
+      const key = `${order.productId}:${order.branchId}`;
       if (!acc[key]) {
         acc[key] = { product: order.product, orders: [] };
       }
@@ -64,7 +66,10 @@ export function PendingOrdersTable({ orders }: PendingOrdersTableProps) {
           <div key={product.id} className="border border-border rounded-lg overflow-x-auto">
             <div className="flex items-center justify-between px-4 py-3 bg-muted/30">
               <div>
-                <h3 className="font-semibold text-sm">{product.name}</h3>
+                <h3 className="font-semibold text-sm flex items-center gap-2">
+                  {product.name}
+                  <ScopedBranchBadge branchId={orders[0].branchId} />
+                </h3>
                 <p className="text-xs text-muted-foreground">
                   [{product.internalCode}] — Estoque atual: {product.stock} un — Total pendente:{" "}
                   <span className="text-orange-400 font-medium">{totalPending} un</span>

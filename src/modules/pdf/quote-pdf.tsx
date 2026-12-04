@@ -1,5 +1,6 @@
 "use client";
 
+import { quoteNumberPadded } from "@/utils/quote-number";
 import {
   Document,
   Page,
@@ -264,6 +265,8 @@ export interface CreditInstallmentProp {
 export interface QuotePDFProps {
   quote: {
     number: number;
+    branchId: string;
+    branchSeq: number;
     paymentMethod: string | null;
     installments?: number | null;
     installmentValue?: { toString(): string } | null;
@@ -507,7 +510,7 @@ export function QuotePDF({
         {/* QUOTE TITLE */}
         <View style={styles.quoteTitle}>
           <Text style={styles.quoteTitleText}>
-            ORÇAMENTO Nº {String(quote.number).padStart(4, "0")}
+            ORÇAMENTO Nº {quoteNumberPadded(quote)}
           </Text>
           <Text style={styles.quoteDateText}>{createdStr}</Text>
         </View>

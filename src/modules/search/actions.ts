@@ -1,7 +1,9 @@
 "use server";
 
 import { prisma } from "@/lib/prisma";
-import { getViewScope } from "@/lib/session";
+import { branchFilter, getViewScope } from "@/lib/session";
+import { BRANCH_ID } from "@/lib/branches";
+import { quoteNumber } from "@/utils/quote-number";
 import { sumStock } from "@/lib/stock";
 
 export type SearchResult = {
@@ -17,8 +19,10 @@ export async function globalSearch(query: string): Promise<SearchResult[]> {
   if (term.length < 2) return [];
 
   const scope = await getViewScope();
-  const numericTerm = Number(term);
-  const isNumeric = !isNaN(numericTerm);
+  // Número do orçamento: "12" / "#12" (Angra) ou "P3" / "#P3" (Paraty).
+  const numMatch = /^#?(p)?(\d+)$/i.exec(term);
+  const quoteSeq = numMatch ? Number(numMatch[2]) : null;
+  const quoteBranchId = numMatch ? (numMatch[1] ? BRANCH_ID.PARATY : BRANCH_ID.ANGRA) : null;
 
   const [customers, products, quotes] = await Promise.all([
     prisma.customer.findMany({
@@ -43,9 +47,15 @@ export async function globalSearch(query: string): Promise<SearchResult[]> {
       take: 5,
     }),
     prisma.quote.findMany({
-      where: isNumeric
-        ? { number: numericTerm }
-        : { customer: { name: { contains: term, mode: "insensitive" } } },
+      // AND (e não spread): a busca por número nunca pode escapar do filtro de filial da sessão.
+      where: {
+        AND: [
+          branchFilter(scope),
+          quoteSeq !== null
+            ? { branchSeq: quoteSeq, branchId: quoteBranchId! }
+            : { customer: { name: { contains: term, mode: "insensitive" } } },
+        ],
+      },
       include: { customer: true },
       take: 5,
       orderBy: { createdAt: "desc" },
@@ -70,7 +80,7 @@ export async function globalSearch(query: string): Promise<SearchResult[]> {
     ...quotes.map((q) => ({
       type: "quote" as const,
       id: q.id,
-      title: `Orçamento #${q.number}`,
+      title: `Orçamento ${quoteNumber(q)}`,
       subtitle: q.customer.name,
       href: `/orcamentos/${q.id}`,
     })),

@@ -59,6 +59,10 @@ Na dúvida, restaure o dump do passo 1.
 - Numeração: 30 inserções simultâneas por filial → Angra 118–152 e Paraty 1–32, sem repetição e sem buracos.
 - Rollback e `prisma db push` em banco vazio: ok. Seed rodado duas vezes: ok.
 
+## Guia completo
+
+Veja `GUIA-PASSO-A-PASSO.md` (inclui backup, deploy e configuração de Paraty). O arquivo `05_trigger_numeracao.sql` só serve para bancos criados com `prisma db push`; em produção a trigger já vem no `02`.
+
 ## Próximas etapas (código)
 
 2. Sessão com filial + visão (Angra / Paraty / Ambas) e validação de sessão no `proxy.ts`.
