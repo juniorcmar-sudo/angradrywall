@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 
-const publicPaths = ["/login", "/api/login"];
+// /prototipo: telas de protótipo com dados fictícios — remover antes do merge em main
+const publicPaths = ["/login", "/api/login", "/prototipo"];
 
 export function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
